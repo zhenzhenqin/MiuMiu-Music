@@ -24,17 +24,17 @@ internal class PlaybackQueue(val tracks:List<Track>) {
 class PlaybackController:Closeable {
     private val lock=Object()
     private var queue=PlaybackQueue(emptyList())
-    private var paused=false
+    @Volatile private var paused=false
     @Volatile private var closed=false
     @Volatile var state=PlaybackState()
         private set
     private val engine=AudioEngine()
-    private val worker=Thread(::run,"miumiu-audio").apply { start() }
+    private val worker=Thread(::run,"miumiu-audio").apply { isDaemon=true; start() }
     val released get() = !worker.isAlive && !engine.open
 
     fun open(paths:List<Path>) = synchronized(lock) {
         if(paths.isNotEmpty() && !closed) {
-            queue=PlaybackQueue(paths.map(::Track))
+            queue=PlaybackQueue(paths.map { Track(it) })
             load()
         }
     }
@@ -78,23 +78,24 @@ class PlaybackController:Closeable {
             fun active()=!closed && request.generation==state.generation
             try {
                 engine.play(request,::active) { out,offset,duration,bytes ->
-                    synchronized(lock) {
-                        if(active()) {
-                            if(paused) out.stop()
-                            fun publish(status:Status) {
-                                val us=out.positionMicros
-                                state=state.copy(status=status,position=offset+us/1000,duration=duration,
-                                    pcmBytes=bytes,outputMicros=us)
-                            }
-                            if(paused) publish(Status.PAUSED)
-                            while(active() && paused) lock.wait()
-                            if(active()) {
-                                if(!out.isRunning) out.start()
-                                publish(Status.PLAYING)
-                            }
+                    // No Java Sound call may hold the UI command monitor.
+                    fun report(status:Status) {
+                        val us=out.positionMicros
+                        synchronized(lock) {
+                            if(active()) state=state.copy(status=status,position=offset+us/1000,
+                                duration=duration,pcmBytes=bytes,outputMicros=us)
                         }
-                        state.volume
                     }
+                    if(active() && paused) {
+                        out.stop()
+                        report(Status.PAUSED)
+                        synchronized(lock) { while(active() && paused) lock.wait() }
+                    }
+                    if(active()) {
+                        if(!out.isRunning) out.start()
+                        report(Status.PLAYING)
+                    }
+                    state.volume
                 }
                 synchronized(lock) {
                     if(active()) {

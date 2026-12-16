@@ -87,7 +87,7 @@ class Gpu : Closeable {
         private val uniforms=mutableMapOf<String,Int>()
         init {
             for ((kind,file) in listOf(GL_VERTEX_SHADER to "$vertex.vert",GL_FRAGMENT_SHADER to "$name.frag")) {
-                val path=if(file=="light.frag") "/$file" else ROOT+file
+                val path=if(file in setOf("light.frag","ambient.frag","sleeve.frag")) "/$file" else ROOT+file
                 val source=checkNotNull(javaClass.getResourceAsStream(path)) { path }.bufferedReader().use { it.readText() }
                 val s=glCreateShader(kind)
                 try {

@@ -1,4 +1,4 @@
-param([switch]$Trace,[string]$Root='D:/MiuMiu')
+param([switch]$Trace,[string]$Song,[string]$Root='D:/MiuMiu')
 $ErrorActionPreference='Stop'
 $env:MIUMIU_DATA=Join-Path $Root 'app-data/desktop'
 $logs=Join-Path $Root 'logs'
@@ -18,6 +18,7 @@ if ($Trace) {
     $flags+='"-XX:StartFlightRecording=settings='+$logs+'/access.jfc,filename='+$logs+'/desktop.jfr,dumponexit=true"'
 }
 $flags+=@('-cp', ('"'+$PSScriptRoot+'/build/install/miumiu/lib/*"'),'miumiu.MainKt')
+if($Song) { Write-Output "Song mode: WS_MB = private working set (psutil USS)"; $flags+=('"'+$Song+'"') }
 $p=Start-Process java -ArgumentList $flags -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logs/normal.log" -RedirectStandardError "$logs/normal.err"
 try {
     for ($i=0;$i -lt 100;$i++) {
@@ -28,14 +29,19 @@ try {
     }
     $handle=$p.MainWindowHandle
     if (!$handle -or $p.MainWindowTitle -ne 'miumiu') { throw 'No miumiu window' }
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 4
     foreach ($state in 'moving','static','minimized') {
-        if ($state -eq 'static') {
+        if ($state -eq 'static' -or ($Song -and $state -eq 'minimized')) {
+            if ($Song) {
+                [void][MiuWindow]::PostMessage($handle,256,32,0x390001)
+                [void][MiuWindow]::PostMessage($handle,257,32,-1070006271)
+            } else {
             [void][MiuWindow]::PostMessage($handle,256,66,0x300001)
             [void][MiuWindow]::PostMessage($handle,257,66,-1070596095)
+            }
         }
         if ($state -eq 'minimized') { [void][MiuWindow]::PostMessage($handle,274,0xf020,0) }
-        Start-Sleep -Milliseconds 600
+        Start-Sleep -Milliseconds 1200
         if ([MiuWindow]::IsIconic($handle) -ne ($state -eq 'minimized')) { throw 'Iconify state mismatch' }
         $p.Refresh()
         $cpu=$p.TotalProcessorTime.TotalSeconds
@@ -43,7 +49,9 @@ try {
         $ws=1..16 | ForEach-Object {
             Start-Sleep -Milliseconds 250
             $p.Refresh()
-            $p.WorkingSet64/1e6
+            if($Song) {
+                [double](python -c "import psutil; print(psutil.Process($($p.Id)).memory_full_info().uss/1e6)")
+            } else { $p.WorkingSet64/1e6 }
         }
         $pct=($p.TotalProcessorTime.TotalSeconds-$cpu)*100/$timer.Elapsed.TotalSeconds/[Environment]::ProcessorCount
         '{0} WS_MB={1:N1} CPU={2:N2}% seconds={3:N2}' -f $state,($ws | Measure-Object -Average).Average,$pct,$timer.Elapsed.TotalSeconds

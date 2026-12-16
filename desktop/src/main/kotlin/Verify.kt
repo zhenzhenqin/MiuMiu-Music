@@ -79,13 +79,18 @@ fun capture(host:DesktopPlatform,renderer:Renderer,gpu:Gpu,root:Path) = with(hos
 }
 
 
-class WindowCheck(private val gpu:Gpu,private val root:Path,private val soak:Boolean) {
+interface PageMonitor {
+    fun tick(host:DesktopPlatform)
+    fun frame(host:DesktopPlatform)
+}
+
+class WindowCheck(private val gpu:Gpu,private val root:Path,private val soak:Boolean):PageMonitor {
     private var last=-1L
     private var start=0.0
     private var saved=false
     private var iconified=false
     private var restored=false
-    fun tick(host:DesktopPlatform) = with(host) {
+    override fun tick(host:DesktopPlatform) = with(host) {
         val s=scene.state
         check(s.status!=miumiu.audio.Status.ERROR) { s.error }
         check(s.status!=miumiu.audio.Status.ENDED) { "Track ended too soon" }
@@ -111,8 +116,8 @@ class WindowCheck(private val gpu:Gpu,private val root:Path,private val soak:Boo
             glfwSetWindowShouldClose(window,true)
         }
     }
-    fun frame(host:DesktopPlatform) = with(host) {
-        if(!saved && scene.state.outputMicros>=3000000) {
+    override fun frame(host:DesktopPlatform) = with(host) {
+        if(!saved && scene.state.outputMicros>=3000000 && !page.animating && page.art!=null) {
             check(ImageIO.write(gpu.read(w,h),"png",root.resolve("playing.png").toFile()))
             saved=true
             if(!soak) glfwSetWindowShouldClose(window,true)

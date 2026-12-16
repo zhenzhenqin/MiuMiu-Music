@@ -1,0 +1,60 @@
+MIU-0004 | desktop --review (exit 0)
+GPU=Intel(R) Iris(R) Xe Graphics GL=3.2.0 - Build 32.0.101.5763
+lyrics 1280x800 index=0 ms=6610 line=3 accent=ff9485
+pause seek ms=12434 line=6
+minimize playback delta=760
+ocean 1280x800 index=1 ms=6520 line=3 accent=85f0ff
+small 864x540 index=1 ms=7440 line=3 accent=85f0ff
+center 1280x800 index=2 ms=743 line=-1 accent=ff9485
+fallback index=3 image=false
+placeholder 1280x800 index=3 ms=760 line=-1 accent=adaeb8
+fallback index=4 image=false
+fallback index=5 image=true
+switches=20 live=63
+tail close ms=880
+GL released=63 live=0 errors=0
+desktop --record (exit 0)
+GPU=Intel(R) Iris(R) Xe Graphics GL=3.2.0 - Build 32.0.101.5763
+capture frames=180 elapsed=7.516285099999999 stage=5
+GL released=63 live=0 errors=0
+desktop --verify (exit 0)
+GPU=Intel(R) Iris(R) Xe Graphics GL=3.2.0 - Build 32.0.101.5763
+scale=1.5 framebuffer=1280x800
+changed glass=224571 blur=203300
+resize=20 1024x640 fbo=complete live=20
+GL released=20 live=0 errors=0
+Gradle :audio:audioCheck (exit 0)
+PASS queue
+pcm=176400 deviceUs=1000000 duration=1000
+PASS short.wav
+pcm=539136 deviceUs=3056326 duration=3056
+PASS tone.mp3
+pcm=529200 deviceUs=3000000 duration=3000
+PASS tone.flac
+pcm=529200 deviceUs=3000000 duration=3000
+PASS tone.ogg
+PASS seek short.wav
+PASS seek tone.mp3
+PASS seek tone.flac
+PASS seek tone.ogg
+PASS compressed size cap
+PASS natural advance and end
+PASS pause stable, seek paused, resume
+PASS volume and stop
+PASS 20 output transitions and rapid replacement
+PASS single repeat
+PASS truncated
+PASS unsupported
+PASS missing file
+PASS shutdown while paused
+PASS tail pause
+PASS tail switch
+PASS tail close
+passed=22 failed=0
+check-window -Song (exit 0)
+Song mode: WS_MB = private working set (psutil USS)
+moving WS_MB=141.4 CPU=0.88% seconds=7.00
+static WS_MB=137.9 CPU=0.07% seconds=6.77
+minimized WS_MB=138.7 CPU=0.10% seconds=6.77
+GPU=Intel(R) Iris(R) Xe Graphics GL=3.2.0 - Build 32.0.101.5763
+GL released=63 live=0 errors=0

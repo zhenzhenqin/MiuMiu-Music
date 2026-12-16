@@ -10,9 +10,14 @@ import java.nio.file.*
 import javax.sound.sampled.*
 import java.util.concurrent.CancellationException
 
-data class Track(val file: Path) {
-    val title get() = file.fileName?.toString().orEmpty()
-}
+data class Lyric(val ms:Long,val text:String)
+data class Track(
+    val file:Path,
+    val title:String=file.fileName?.toString()?.substringBeforeLast('.').orEmpty(),
+    val artist:String="", val album:String="", val durationMs:Long=0,
+    val cover:Path?=null, // the audio file itself denotes embedded art
+    val lyrics:List<Lyric> = emptyList()
+)
 
 internal class LocalMediaSource(val decoder: AudioDecoder, val duration: Long) {
     companion object {

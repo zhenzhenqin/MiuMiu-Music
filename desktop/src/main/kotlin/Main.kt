@@ -17,6 +17,9 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
     val w get()=fw[0]
     val h get()=fh[0]
     val scene=Scene()
+    val page=Immersive()
+    private val library=LibraryArt()
+    private var unmuted=.35f
     private var mx=-1f
     private var my=-1f
     private var dirty=true
@@ -35,6 +38,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
     }
     fun shutdown() {
         shuttingDown=true
+        library.close()
         EventQueue.invokeLater { picker?.dispose() }
     }
     fun measure()=glfwGetFramebufferSize(window,fw,fh)
@@ -47,30 +51,42 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
         val k=minOf(w/1280f,h/800f)
         mx=(x.toFloat()*w/ww[0]-w/2f)/k+640
         my=(y.toFloat()*h/wh[0]-h/2f)/k+400
-        if(scene.dragging!=null) scene.dragging=((mx-510)/260).coerceIn(0f,1f)
-        if(adjustVolume) player.volume((mx-745)/70)
+        page.pointer(mx,my)
+        if(scene.dragging!=null) scene.dragging=((mx-441)/382).coerceIn(0f,1f)
+        if(adjustVolume) player.volume((mx-1018)/54)
         dirty=true
     }
     init {
         glfwSetWindowSizeLimits(window,640,400,GLFW_DONT_CARE,GLFW_DONT_CARE)
         glfwSetCursorPosCallback(window) { _,x,y -> pointer(x,y) }
-        glfwSetCursorEnterCallback(window) { _,inside -> if(!inside) { mx=-1f; dirty=true } }
+        glfwSetCursorEnterCallback(window) { _,inside -> if(!inside) { mx=-1f; page.pointer(mx,my); dirty=true } }
         glfwSetMouseButtonCallback(window) { _,button,action,_ ->
             if(button==GLFW_MOUSE_BUTTON_LEFT) {
-                if(action==GLFW_PRESS) when {
-                    my in 695f..747f && mx in 425f..555f -> choose()
-                    my in 695f..747f && mx in 570f..710f -> player.repeatOne()
-                    my in 695f..747f && mx in 730f..830f -> {
-                        adjustVolume=true
-                        player.volume((mx-745)/70)
-                    }
-                    my in 640f..667f && mx in 498f..782f -> scene.dragging=((mx-510)/260).coerceIn(0f,1f)
-                    my in 598f..639f && mx in 505f..775f -> when {
-                        mx<605 -> player.move(-1)
-                        mx>675 -> player.move(1)
-                        else -> player.toggle()
+                if(action==GLFW_PRESS) {
+                    page.pressed=page.focus
+                    when {
+                        my in 688f..732f && mx in 430f..832f -> scene.dragging=((mx-441)/382).coerceIn(0f,1f)
+                        my in 688f..732f && mx in 1018f..1082f -> {
+                            adjustVolume=true
+                            player.volume((mx-1018)/54)
+                        }
                     }
                 } else {
+                    if(page.focus==page.pressed && !adjustVolume && scene.dragging==null) when(page.focus) {
+                        Control.OPEN -> choose()
+                        Control.CLOSE -> glfwSetWindowShouldClose(window,true)
+                        Control.PREV -> player.move(-1)
+                        Control.NEXT -> player.move(1)
+                        Control.REPEAT -> player.repeatOne()
+                        Control.PLAY -> if(player.state.track==null) choose() else player.toggle()
+                        Control.SOUND -> {
+                            val v=player.state.volume
+                            if(v>0) unmuted=v
+                            player.volume(if(v>0) 0f else unmuted)
+                        }
+                        null -> if(player.state.track==null && mx in 440f..840f && my in 110f..625f) choose()
+                    }
+                    page.pressed=null
                     scene.dragging?.let { player.seek(it) }
                     scene.dragging=null
                     adjustVolume=false
@@ -107,7 +123,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
         glfwSetWindowIconifyCallback(window) { _,_ -> dirty=true }
     }
     fun minimized()=glfwGetWindowAttrib(window,GLFW_ICONIFIED)==GLFW_TRUE
-    fun loop(renderer:Renderer,monitor:WindowCheck?=null) {
+    fun loop(renderer:Renderer,monitor:PageMonitor?=null) {
         var time=0f
         var last=glfwGetTime()
         while(!glfwWindowShouldClose(window)) {
@@ -123,14 +139,15 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
             val now=glfwGetTime()
             val dt=(now-last).toFloat().coerceAtMost(.05f)
             last=now
-            if(scene.moving) time+=dt
-            val hover=scene.pill.contains(mx.toInt(),my.toInt())
-            scene.update(dt,hover)
-            if(!dirty && !scene.moving && scene.expansion==if(hover) 1f else 0f) {
-                glfwWaitEventsTimeout(.25)
+            val moving=scene.moving && snapshot.status==Status.PLAYING
+            if(moving) time+=dt
+            val art=library.poll(snapshot.track)
+            if(monitor==null && !dirty && !moving && !page.animating && page.art===art) {
+                glfwWaitEventsTimeout(.20)
                 continue
             }
-            renderer.render(w,h,time,scene)
+            page.update(snapshot,art,dt)
+            renderer.page(w,h,time,scene,page)
             monitor?.frame(this)
             glfwSwapBuffers(window)
             // Vsync may be 120/144 Hz. Bound animation work even there.
@@ -164,6 +181,10 @@ fun main(args:Array<String>) {
                     gpu.init()
                     val renderer=Renderer(gpu)
                     when(args.firstOrNull()) {
+                        "--review","--record" -> PageReview(gpu,root,args[0]=="--record").use {
+                            player.open(it.paths)
+                            host.loop(renderer,it)
+                        }
                         "--verify" -> verifyWindow(host,renderer,gpu,root)
                         "--capture" -> capture(host,renderer,gpu,root)
                         "--soak","--snapshot" -> {

@@ -47,9 +47,26 @@ internal class AudioEngine {
                     if(!active()) return
                     frame=decoder.read() ?: break
                 }
-                if(active()) {
-                    out.drain()
-                    publish(out,offset,source.duration,bytes)
+                // Do not block in native drain: pause/cancel must work until the last frame.
+                val submitted=bytes/format.frameSize
+                var previous=-1L
+                var moved=System.nanoTime()
+                while(active()) {
+                    val v=publish(out,offset,source.duration,bytes)
+                    if(!active()) return
+                    if(volume!=v) { out.setVolume(v); volume=v }
+                    val played=line.longFramePosition
+                    if(played>=submitted) {
+                        publish(out,offset,source.duration,bytes)
+                        break
+                    }
+                    if(previous!=played) {
+                        previous=played
+                        moved=System.nanoTime()
+                    } else if(System.nanoTime()-moved>2_000_000_000L) {
+                        throw MediaError("音频设备停止响应")
+                    }
+                    Thread.sleep(5)
                 }
             } finally {
                 try { if(line.isOpen) { out.stop(); out.flush() } }

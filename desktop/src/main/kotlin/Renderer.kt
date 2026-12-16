@@ -19,13 +19,13 @@ class Scene {
 }
 
 // Port of modern GlassBackdrop. The window owns GL state, no Minecraft state restoration.
-class Renderer(private val gpu:Gpu) {
+class Renderer(private val gpu:Gpu):DeskCanvas {
     private val background=gpu.Program("light","quad")
     private val copy=gpu.Program("quad")
     private val blur=gpu.Program("ui/glass_blur","quad")
     private val lens=gpu.Program("ui/glass")
     private val shape=gpu.Program("ui/shape")
-    private val atlas=Atlas(gpu)
+    private val atlas by lazy { Atlas(gpu) }
     private val capture=gpu.texture()
     private val half=gpu.Target(2)
     private val soft=gpu.Target(4)
@@ -121,6 +121,108 @@ class Renderer(private val gpu:Gpu) {
         gpu.quad(x,y,width,height)
     }
     private fun label(key:String,x:Float,y:Float,a:Float=1f)=atlas.draw(key,x,y,a) { setup() }
+    override val ink by lazy { Ink(gpu) }
+    private val letters by lazy { gpu.Program("ui/font") }
+    private val ambient by lazy { gpu.Program("ambient","quad") }
+    private val sleeve by lazy { gpu.Program("sleeve","ui/image") }
+    private var old=0
+    private var current=0
+    private var oldTint=0xadaeb8
+    private var tint=oldTint
+    private var mix=1f
+    private var last:Artwork?=null
+    private fun upload(id:Int,art:Artwork?) {
+        gpu.bind(id)
+        val side=art?.side?.takeIf { it>0 } ?: 256
+        val data=art?.pixels ?: IntArray(side*side) { i ->
+            val d=kotlin.math.hypot(i%side-128.0,i/side-128.0)
+            when {
+                d<5 -> 0x1b1b22
+                d<34 -> 0x54545e
+                d<104 -> if(d.toInt()%4==0) 0x25252c else 0x202026
+                else -> 0x303038
+            }
+        }
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,side,side,0,GL_BGRA,GL_UNSIGNED_BYTE,data)
+        glGenerateMipmap(GL_TEXTURE_2D)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR)
+    }
+    private fun Gpu.Program.images() {
+        sampler("Old",0)
+        sampler("New",1)
+        scalar("Mix",mix)
+        gpu.bind(current,1)
+        gpu.bind(old)
+    }
+    private fun channel(c:Int,shift:Int)=(c shr shift and 255)/255f
+    fun page(width:Int,height:Int,time:Float,scene:Scene,page:Immersive) {
+        gpu.verify()
+        if(w!=width || h!=height) resize(width,height)
+        if(current==0) {
+            current=gpu.texture()
+            old=gpu.texture()
+            upload(current,null)
+            upload(old,null)
+        }
+        if(page.art!==last) {
+            val reuse=old
+            old=current
+            current=reuse
+            last=page.art
+            oldTint=tint
+            tint=last?.accent ?: 0xadaeb8
+            upload(current,last)
+        }
+        mix=page.blend
+        screen()
+        glDisable(GL_BLEND)
+        ambient.use()
+        ambient.images()
+        ambient.scalar("Seconds",time)
+        fun rgb(shift:Int)=channel(oldTint,shift)*(1-mix)+channel(tint,shift)*mix
+        ambient.color("Accent",rgb(16),rgb(8),rgb(0),1f)
+        gpu.quad()
+        backdrop(true)
+        glEnable(GL_BLEND)
+        page.draw(this,scene)
+        gpu.verify()
+    }
+    override fun stamp(item:Stamp,x:Float,y:Float,alpha:Float,scale:Float,color:Int,center:Boolean) {
+        letters.setup()
+        letters.sampler("Font",0)
+        letters.color("Color",channel(color,16),channel(color,8),channel(color,0),alpha)
+        gpu.bind(item.tex)
+        val width=item.w*scale
+        val height=item.h*scale
+        gpu.quad(x-(if(center) width/2 else 3f),y-height/2,width,height)
+    }
+    override fun cover(x:Float,y:Float,side:Float) {
+        sleeve.setupImage()
+        sleeve.images()
+        sleeve.scalar("Side",side)
+        gpu.quad(x-side*.62f,y-side*.62f,side*1.24f,side*1.24f)
+    }
+    private fun Gpu.Program.setupImage() {
+        use()
+        pair("ScreenSize",w.toFloat(),h.toFloat())
+        glUniformMatrix4fv(loc("Transform"),false,matrix)
+    }
+    override fun pill(bounds:LayoutBounds)=glass(bounds,bounds.height/2,.54f)
+    override fun round(x:Float,y:Float,w:Float,h:Float,color:Int,opacity:Float) {
+        if(w<1 || opacity<=0) return
+        shape.setup()
+        shape.color("Bounds",x,y,w,h)
+        shape.scalar("Radius",minOf(w,h)/2)
+        shape.color("FillColor",channel(color,16),channel(color,8),channel(color,0),opacity)
+        gpu.quad(x,y,w,h)
+    }
+    override fun clip(bounds:LayoutBounds?) {
+        if(bounds==null) { glDisable(GL_SCISSOR_TEST); return }
+        glEnable(GL_SCISSOR_TEST)
+        val k=matrix[0]
+        glScissor((matrix[12]+bounds.x*k).toInt(),(h-matrix[13]-bounds.bottom*k).toInt(),
+            (bounds.width*k).toInt(),(bounds.height*k).toInt())
+    }
     fun render(width:Int,height:Int,time:Float,scene:Scene,glassOn:Boolean=true,filtered:Boolean=true) {
         gpu.verify()
         if(w!=width || h!=height) resize(width,height)

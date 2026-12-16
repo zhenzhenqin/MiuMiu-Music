@@ -162,6 +162,28 @@ fun main(args:Array<String>) {
         }
         check(p.released && Thread.getAllStackTraces().keys.none { it.name=="miumiu-audio" })
     }
+    for(action in listOf("pause","switch","close")) test("tail $action") {
+        val p=PlaybackController()
+        p.use {
+            p.open(listOf(wav,formats[1]))
+            p.await { it.pcmBytes==176400L && it.index==0 && it.status==Status.PLAYING }
+            when(action) {
+                "pause" -> {
+                    p.toggle()
+                    val held=p.await { it.status==Status.PAUSED }
+                    Thread.sleep(180)
+                    check(p.state.position==held.position && p.state.index==0)
+                    p.toggle()
+                    p.await { it.index==1 && it.outputMicros>0 }
+                }
+                "switch" -> {
+                    p.move(1)
+                    p.await { it.index==1 && it.outputMicros>0 }
+                }
+            }
+        }
+        check(p.released)
+    }
     println("passed=$passed failed=${failures.size}")
     check(failures.isEmpty()) { failures.toString() }
 }
