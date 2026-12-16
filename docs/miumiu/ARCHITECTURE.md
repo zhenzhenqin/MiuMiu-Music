@@ -22,3 +22,11 @@ Windows 启动层持有 GLFW 和 GL 线程，向共享 UI 注入 Platform、Gfx�
 共享播放层接本地数据与 Java Sound，默认无在线源。只读 WinRT 独立提供媒体快照，禁止隐式搜索。配置与缓存独立目录，启动不触碰上游账号。JNA / Win32 仅在窗口能力需要时评估。SQLite 留给有索引需求的本地曲库，现阶段无引入理由。
 
 沿用 Kotlin / Java、Gradle Kotlin DSL。JDK 21 作为桌面候选，common 输出 Java 8，需补足上游 compileOnly 的 Gson 与 Log4j API 并审查运行时版本。LWJGL 3.3.3 与 GLFW、GL 3.2 core 已验证基本路径。JUnit 5 拟测状态和坐标。jlink / jpackage 待验证 java.desktop、原生库解包和字体打包。禁止把构建成功当成运行时依赖闭合。
+
+## Phase 01 已落地
+
+desktop 独立 Gradle 根，JDK 21、Kotlin 2.0.21、LWJGL 3.3.3 Windows x64。只编译三份 common 纯源码，复用原始 Inter 和 modern shader 资源。runtimeAudit 列运行包。run.ps1 校验六个 LWJGL 文件，默认从 D:/MiuMiu/sdk 取，缺失时从 Maven Central 下载。-Offline 同时禁止脚本下载和 Gradle 联网。需 Gradle 8.14.3 可执行文件或已有 wrapper 分发。
+
+Main.kt 管理 GLFW 上下文与输入。1280×800 等比居中，按窗口到帧缓冲比例逆映射鼠标。Renderer.kt 管理绘制顺序，Gpu.kt 提供独占状态的四顶点条带和着色器封装，替代游戏 Gl / Imm 的批处理与状态恢复。Java2D 将固定文案和图标预绘到单张二倍图集，Atlas.kt 经原 font 着色器采样。未迁移通用字库或 ImageShader 包装器，背景为本地程序生成，无封面输入。
+
+GLFW 主线程创建、绘制和释放对象。resize 重分配纹理存储，保留句柄。验证页不启动 DangoClient、声音、账号或媒体服务。MIUMIU_DATA 指向独立目录，原生库、截图在其下。Windows 字体与 JVM 临时文件仍遵循系统路径。

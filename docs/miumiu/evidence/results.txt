@@ -1,0 +1,31 @@
+scale=1.5 framebuffer=1280x800
+changed glass=224384 blur=203174
+resize=1 820x510 fbo=complete live=20
+resize=2 1204x748 fbo=complete live=20
+resize=3 840x522 fbo=complete live=20
+resize=4 1184x736 fbo=complete live=20
+resize=5 860x534 fbo=complete live=20
+resize=6 1164x724 fbo=complete live=20
+resize=7 880x546 fbo=complete live=20
+resize=8 1144x712 fbo=complete live=20
+resize=9 900x558 fbo=complete live=20
+resize=10 1124x700 fbo=complete live=20
+resize=11 920x570 fbo=complete live=20
+resize=12 1104x688 fbo=complete live=20
+resize=13 940x582 fbo=complete live=20
+resize=14 1084x676 fbo=complete live=20
+resize=15 960x594 fbo=complete live=20
+resize=16 1064x664 fbo=complete live=20
+resize=17 980x606 fbo=complete live=20
+resize=18 1044x652 fbo=complete live=20
+resize=19 1000x618 fbo=complete live=20
+resize=20 1024x640 fbo=complete live=20
+GL released=20 live=0 errors=0
+moving WS_MB=200.2 CPU=1.03% seconds=4.48
+static WS_MB=200.2 CPU=0.00% seconds=4.35
+minimized WS_MB=56.2 CPU=0.04% seconds=4.40
+Normal window JFR, thresholds 0 ms
+jdk.FileRead=3888 jdk.FileWrite=5 jdk.SocketRead=0 jdk.SocketWrite=0 jdk.ProcessStart=0
+Java events only, no native trace.
+Runtime: kotlin-stdlib 2.0.21, annotations 13.0, lwjgl / lwjgl-glfw / lwjgl-opengl 3.3.3 with Windows natives
+OSV querybatch Maven coordinates in that order: [{},{},{},{},{}]
