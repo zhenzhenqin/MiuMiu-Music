@@ -20,6 +20,7 @@ tasks.processResources {
 distributions.main { contents { from("../LICENSE") } }
 val sdk = providers.gradleProperty("sdk").orElse("D:/MiuMiu/sdk")
 dependencies {
+    implementation(project(":audio"))
     for (artifact in listOf("lwjgl", "lwjgl-glfw", "lwjgl-opengl")) {
         val path = "${sdk.get()}/$artifact-3.3.3"
         implementation(files("$path.jar"))

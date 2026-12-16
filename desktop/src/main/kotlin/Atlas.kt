@@ -5,7 +5,7 @@ import java.awt.geom.Path2D
 import java.awt.image.BufferedImage
 import org.lwjgl.opengl.GL32C.*
 
-// Java2D rasterization as in UiFont/CjkFont. Fixed test vocabulary, 2x atlas.
+// Java2D rasterization as in UiFont/CjkFont. Static icons and three replaceable text rows, 2x atlas.
 class Atlas(private val gpu:Gpu) {
     private val mask=gpu.texture()
     private val font=gpu.Program("ui/font")
@@ -40,7 +40,8 @@ class Atlas(private val gpu:Gpu) {
         label("磨砂",32,true)
         label("Clear",17)
         label("Frosted",17)
-        label("视觉演示",14,true)
+        label("打开文件  O",15,true)
+        label("音量",15,true)
         fun Graphics2D.triangle() {
             fill(Path2D.Float().apply { moveTo(-8.0,-12.0); lineTo(12.0,0.0); lineTo(-8.0,12.0); closePath() })
         }
@@ -63,6 +64,30 @@ class Atlas(private val gpu:Gpu) {
         g.dispose()
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_BGRA,GL_UNSIGNED_BYTE,
             img.getRGB(0,0,width,height,null,0,width))
+    }
+    private val last=Array(3){""}
+    fun dynamic(row:Int,text:String):String {
+        val key="#$row"
+        if(last[row]==text) return key
+        val slot=13+row
+        slots[key]=slot
+        val img=BufferedImage(width,128,BufferedImage.TYPE_INT_RGB)
+        val g=img.createGraphics()
+        try {
+            g.color=Color.WHITE
+            g.font=Font("Microsoft YaHei",Font.PLAIN,if(row==0) 40 else 30)
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            val fm=g.fontMetrics
+            var shown=text.take(90)
+            while(fm.stringWidth(shown)>710) shown=shown.dropLast(1)
+            if(shown!=text) shown+="…"
+            g.drawString(shown,(width-fm.stringWidth(shown))/2,64+(fm.ascent-fm.descent)/2)
+        } finally { g.dispose() }
+        gpu.bind(mask)
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,slot*128,width,128,GL_BGRA,GL_UNSIGNED_BYTE,
+            img.getRGB(0,0,width,128,null,0,width))
+        last[row]=text
+        return key
     }
     fun draw(key:String,x:Float,y:Float,opacity:Float,setup:Gpu.Program.()->Unit) {
         val i=slots.getValue(key)

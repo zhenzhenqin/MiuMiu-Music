@@ -67,13 +67,55 @@ fun capture(host:DesktopPlatform,renderer:Renderer,gpu:Gpu,root:Path) = with(hos
             glfwPollEvents()
             if(glfwWindowShouldClose(window)) return@use
             scene.update(1/25f,i in 32..110)
-            if(i==65) scene.click(640f,620f)
+
             renderer.render(w,h,i/25f,scene)
             buf.clear()
             org.lwjgl.opengl.GL32C.glReadPixels(0,0,w,h,org.lwjgl.opengl.GL32C.GL_BGRA,org.lwjgl.opengl.GL32C.GL_UNSIGNED_BYTE,buf)
             while(buf.hasRemaining()) file.write(buf)
             gpu.verify()
             glfwSwapBuffers(window)
+        }
+    }
+}
+
+
+class WindowCheck(private val gpu:Gpu,private val root:Path,private val soak:Boolean) {
+    private var last=-1L
+    private var start=0.0
+    private var saved=false
+    private var iconified=false
+    private var restored=false
+    fun tick(host:DesktopPlatform) = with(host) {
+        val s=scene.state
+        check(s.status!=miumiu.audio.Status.ERROR) { s.error }
+        check(s.status!=miumiu.audio.Status.ENDED) { "Track ended too soon" }
+        if(s.outputMicros<=0) return@with
+        if(start==0.0) start=glfwGetTime()
+        val elapsed=glfwGetTime()-start
+        val sec=s.outputMicros/1000000
+        check(elapsed-sec<5) { "Output stalled" }
+        if(sec/10!=last) {
+            last=sec/10
+            println("audio sec=$sec elapsed=$elapsed pcm=${s.pcmBytes} minimized=${minimized()}")
+        }
+        if(soak && sec>=30 && !iconified) {
+            glfwIconifyWindow(window)
+            iconified=true
+        }
+        if(soak && sec>=590 && !restored) {
+            glfwRestoreWindow(window)
+            restored=true
+        }
+        if(soak && sec>=601 && elapsed>=600) {
+            check(!minimized() && saved)
+            glfwSetWindowShouldClose(window,true)
+        }
+    }
+    fun frame(host:DesktopPlatform) = with(host) {
+        if(!saved && scene.state.outputMicros>=3000000) {
+            check(ImageIO.write(gpu.read(w,h),"png",root.resolve("playing.png").toFile()))
+            saved=true
+            if(!soak) glfwSetWindowShouldClose(window,true)
         }
     }
 }

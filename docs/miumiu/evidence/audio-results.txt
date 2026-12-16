@@ -1,0 +1,44 @@
+PASS queue
+pcm=176400 deviceUs=1000000 duration=1000
+PASS short.wav
+pcm=539136 deviceUs=3056326 duration=3056
+PASS tone.mp3
+pcm=529200 deviceUs=3000000 duration=3000
+PASS tone.flac
+pcm=529200 deviceUs=3000000 duration=3000
+PASS tone.ogg
+PASS seek short.wav
+PASS seek tone.mp3
+PASS seek tone.flac
+PASS seek tone.ogg
+PASS compressed size cap
+PASS natural advance and end
+PASS pause stable, seek paused, resume
+PASS volume and stop
+PASS 20 output transitions and rapid replacement
+PASS single repeat
+PASS truncated
+PASS unsupported
+PASS missing file
+PASS shutdown while paused
+passed=19 failed=0
+Soak, 44100 Hz stereo signed 16-bit PCM. Samples per ~1 s grouped by latest 10 s checkpoint. Foreground sec 10/20 n=20 WS_MB=236.351 CPU_pct=0.805; minimized sec 60..570 n=506 WS_MB=63.459 CPU_pct=0.174.
+audio sec=0 elapsed=1.2000000002565514E-6 pcm=24576 minimized=false
+audio sec=10 elapsed=9.9866776 pcm=1785856 minimized=false
+audio sec=20 elapsed=20.0033787 pcm=3551232 minimized=false
+audio sec=60 elapsed=60.009702600000004 pcm=10608640 minimized=true
+audio sec=120 elapsed=120.243215 pcm=21233664 minimized=true
+audio sec=180 elapsed=180.00772339999997 pcm=31776768 minimized=true
+audio sec=240 elapsed=240.2215928 pcm=42397696 minimized=true
+audio sec=300 elapsed=300.2229592 pcm=52981760 minimized=true
+audio sec=360 elapsed=360.1985429 pcm=63561728 minimized=true
+audio sec=420 elapsed=420.2243414 pcm=74149888 minimized=true
+audio sec=480 elapsed=480.22102209999997 pcm=84733952 minimized=true
+audio sec=540 elapsed=540.011355 pcm=95281152 minimized=true
+audio sec=590 elapsed=590.1956155 pcm=104132608 minimized=true
+audio sec=600 elapsed=600.0064216 pcm=105865216 minimized=false
+GL released=20 live=0 errors=0
+Render regression
+changed glass=224571 blur=203300
+resize=20 1024x640 fbo=complete live=20
+GL released=20 live=0 errors=0

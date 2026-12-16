@@ -1,5 +1,6 @@
 package miumiu
 
+import miumiu.audio.*
 import me.sorihiko.dango.ui.LayoutBounds
 import me.sorihiko.dango.utils.Color
 import me.sorihiko.dango.musicui.Spring
@@ -8,20 +9,13 @@ import org.lwjgl.opengl.GL32C.*
 class Scene {
     private val spring=Spring(220f,24f)
     val expansion get()=spring.x
-    var playing=false
-    var progress=.38f
+    var state=PlaybackState()
+    var dragging:Float?=null
+    val progress get()=dragging ?: (state.position.toFloat()/maxOf(1L,state.duration)).coerceIn(0f,1f)
     var moving=true
     val pill get()=LayoutBounds(430-44*expansion,590-8*expansion,420+88*expansion,84+16*expansion)
     fun update(dt:Float,hover:Boolean) = spring.step(if(hover) 1f else 0f,dt)
-    fun click(x:Float,y:Float) {
-        if (!pill.contains(x.toInt(),y.toInt())) return
-        when {
-            y>647 -> progress=((x-510)/260).coerceIn(0f,1f)
-            x<610 -> progress=(progress-.12f).coerceAtLeast(0f)
-            x>670 -> progress=(progress+.12f).coerceAtMost(1f)
-            else -> playing=!playing
-        }
-    }
+    fun clock(ms:Long)="${ms/60000}:"+((ms/1000)%60).toString().padStart(2,'0')
 }
 
 // Port of modern GlassBackdrop. The window owns GL state, no Minecraft state restoration.
@@ -148,12 +142,26 @@ class Renderer(private val gpu:Gpu) {
         if(glassOn) glass(scene.pill,scene.pill.height/2,.55f)
         val span=80+scene.expansion*18
         label("prev",640-span,620f)
-        label(if(scene.playing) "pause" else "play",640f,620f)
+        label(if(scene.state.status==Status.PLAYING) "pause" else "play",640f,620f)
         label("next",640+span,620f)
         bar(510f,649f,260f,4f,.28f)
         bar(510f,649f,260*scene.progress,4f,1f)
         bar(635f-130+260*scene.progress,646f,10f,10f,1f)
-        label("视觉演示",640f,715f,.76f)
+        val s=scene.state
+        val title=when(s.status) {
+            Status.ERROR -> s.error
+            Status.LOADING -> "正在加载…"
+            else -> s.track?.title ?: "本地音乐"
+        }
+        label(atlas.dynamic(0,title),640f,531f)
+        val counter=if(s.count==0) "拖入文件开始播放" else
+            "${s.index+1} / ${s.count}     ${scene.clock((scene.progress*s.duration).toLong())}  ·  ${scene.clock(s.duration)}"
+        label(atlas.dynamic(1,counter),640f,561f,.86f)
+        label("打开文件  O",492f,719f)
+        label(atlas.dynamic(2,if(s.repeatOne) "单曲循环  R" else "顺序播放  R"),640f,719f)
+        label("音量",780f,719f)
+        bar(745f,734f,70f,3f,.3f)
+        bar(745f,734f,70*s.volume,3f,1f)
         gpu.verify()
     }
 }

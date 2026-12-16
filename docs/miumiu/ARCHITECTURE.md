@@ -30,3 +30,12 @@ desktop 独立 Gradle 根，JDK 21、Kotlin 2.0.21、LWJGL 3.3.3 Windows x64。�
 Main.kt 管理 GLFW 上下文与输入。1280×800 等比居中，按窗口到帧缓冲比例逆映射鼠标。Renderer.kt 管理绘制顺序，Gpu.kt 提供独占状态的四顶点条带和着色器封装，替代游戏 Gl / Imm 的批处理与状态恢复。Java2D 将固定文案和图标预绘到单张二倍图集，Atlas.kt 经原 font 着色器采样。未迁移通用字库或 ImageShader 包装器，背景为本地程序生成，无封面输入。
 
 GLFW 主线程创建、绘制和释放对象。resize 重分配纹理存储，保留句柄。验证页不启动 DangoClient、声音、账号或媒体服务。MIUMIU_DATA 指向独立目录，原生库、截图在其下。Windows 字体与 JVM 临时文件仍遵循系统路径。
+
+## Phase 02 本地音频
+
+desktop → :audio。只引入 AudioDecoder、AudioOutput、Mp3Probe、FlacReader 和 DangoVorbis 的上游源文件，以及 JLayer 1.0.1、JOrbis 0.0.17。为 AudioDecoder 单独提供同名异常类型，避免引入 MusicSources。Spectrum 是频谱分析旁路，本阶段无可视化需求，未接入。
+
+1. 窗口拖入、O 多选或命令行路径 → Track / PlaybackQueue。一次打开替换队列，手动前后切歌可环绕，自然播完末项进入 ENDED。R 切换单曲循环，S 停止并清队列，空格暂停，左右切歌，上下调音量。进度拖动仅在释放时提交。
+2. PlaybackController 以代次替换请求，单音频线程拥有当前解码器和输出。暂停在条件变量上等待。GL 线程读取不可变 PlaybackState。位置取定位偏移加声卡 microsecondPosition，音频写入以 4096 字节分块，线路申请约 100 ms 缓冲。终止时关闭线路、释放解码器并等待工作线程退出。
+3. LocalMediaSource 按文件头分流。WAV 流式转换为 16 位小端 PCM，MP3 统计帧时间，FLAC 取 STREAMINFO，Vorbis 取末页 granule。压缩文件单曲上限 64 MiB。MP3 定位顺序解码保留帧间依赖，其他压缩格式按帧跳过。错误显示脱敏提示，设备异常不自动重试。
+4. Atlas 固定三行局部更新曲名、时间和模式。验证脚本只使用自制样本，编码工具仅在开发机生成夹具，不进入发行依赖。desktop/audio/fixtures.ps1 -Encoder <已有编码工具路径> 仅向空测试目录写入，不覆盖文件。随后用 pwsh -File desktop/run.ps1 -Offline -AudioCheck 运行硬件集成测试，pwsh -File desktop/audio/soak.ps1 运行长测。长测期间不要重装 installDist。

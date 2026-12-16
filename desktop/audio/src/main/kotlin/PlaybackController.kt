@@ -1,0 +1,119 @@
+package miumiu.audio
+
+import java.io.Closeable
+import java.nio.file.Path
+
+enum class Status { IDLE, LOADING, PLAYING, PAUSED, ENDED, ERROR }
+data class PlaybackState(
+    val status:Status=Status.IDLE, val track:Track?=null, val index:Int=0, val count:Int=0,
+    val position:Long=0, val duration:Long=0, val volume:Float=.35f, val repeatOne:Boolean=false,
+    val error:String="", val pcmBytes:Long=0, val outputMicros:Long=0, val generation:Long=0
+)
+internal class PlaybackQueue(val tracks:List<Track>) {
+    var index=0
+    fun move(delta:Int) { index=Math.floorMod(index+delta,tracks.size) }
+    fun advance(repeatOne:Boolean):Boolean {
+        if(repeatOne) return true
+        if(index+1>=tracks.size) return false
+        index++
+        return true
+    }
+}
+
+// One replaceable request, one worker. Only the worker touches decoder or line.
+class PlaybackController:Closeable {
+    private val lock=Object()
+    private var queue=PlaybackQueue(emptyList())
+    private var paused=false
+    @Volatile private var closed=false
+    @Volatile var state=PlaybackState()
+        private set
+    private val engine=AudioEngine()
+    private val worker=Thread(::run,"miumiu-audio").apply { start() }
+    val released get() = !worker.isAlive && !engine.open
+
+    fun open(paths:List<Path>) = synchronized(lock) {
+        if(paths.isNotEmpty() && !closed) {
+            queue=PlaybackQueue(paths.map(::Track))
+            load()
+        }
+    }
+    private fun load(ms:Long=0,hold:Boolean=false,duration:Long=0) {
+        paused=hold
+        state=PlaybackState(Status.LOADING,queue.tracks[queue.index],queue.index,queue.tracks.size,
+            position=ms,duration=duration,volume=state.volume,repeatOne=state.repeatOne,generation=state.generation+1)
+        lock.notifyAll()
+    }
+    fun move(delta:Int) = synchronized(lock) {
+        if(queue.tracks.isNotEmpty()) { queue.move(delta); load() }
+    }
+    fun toggle() = synchronized(lock) {
+        when(state.status) {
+            Status.ENDED,Status.ERROR -> load()
+            Status.IDLE -> Unit
+            else -> { paused=!paused; lock.notifyAll() }
+        }
+    }
+    fun seek(fraction:Float) = synchronized(lock) {
+        if(state.duration>0 && fraction.isFinite())
+            load((state.duration*fraction.coerceIn(0f,1f)).toLong(),paused,state.duration)
+    }
+    fun volume(v:Float) = synchronized(lock) {
+        if(v.isFinite()) state=state.copy(volume=v.coerceIn(0f,1f))
+    }
+    fun repeatOne() = synchronized(lock) { state=state.copy(repeatOne=!state.repeatOne) }
+    fun stop() = synchronized(lock) {
+        queue=PlaybackQueue(emptyList())
+        state=PlaybackState(volume=state.volume,generation=state.generation+1)
+        lock.notifyAll()
+    }
+
+    private fun run() {
+        while(true) {
+            val request=synchronized(lock) {
+                while(!closed && state.status!=Status.LOADING) lock.wait()
+                if(closed) return
+                state
+            }
+            fun active()=!closed && request.generation==state.generation
+            try {
+                engine.play(request,::active) { out,offset,duration,bytes ->
+                    synchronized(lock) {
+                        if(active()) {
+                            if(paused) out.stop()
+                            fun publish(status:Status) {
+                                val us=out.positionMicros
+                                state=state.copy(status=status,position=offset+us/1000,duration=duration,
+                                    pcmBytes=bytes,outputMicros=us)
+                            }
+                            if(paused) publish(Status.PAUSED)
+                            while(active() && paused) lock.wait()
+                            if(active()) {
+                                if(!out.isRunning) out.start()
+                                publish(Status.PLAYING)
+                            }
+                        }
+                        state.volume
+                    }
+                }
+                synchronized(lock) {
+                    if(active()) {
+                        if(queue.advance(state.repeatOne)) load()
+                        else state=state.copy(status=Status.ENDED)
+                    }
+                }
+            } catch(e:Exception) {
+                synchronized(lock) {
+                    if(active()) state=state.copy(status=Status.ERROR,
+                        error=if(e is MediaError) e.message!! else "文件无法读取或格式不支持")
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        synchronized(lock) { closed=true; lock.notifyAll() }
+        worker.join(5000)
+        check(released) { "Audio worker did not exit" }
+    }
+}

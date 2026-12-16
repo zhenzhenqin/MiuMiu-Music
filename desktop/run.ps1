@@ -1,4 +1,4 @@
-param([switch]$BuildOnly,[switch]$Offline,[string]$Root='D:/MiuMiu')
+param([switch]$BuildOnly,[switch]$AudioCheck,[switch]$Offline,[string]$Root='D:/MiuMiu')
 $ErrorActionPreference='Stop'
 $env:MIUMIU_DATA=Join-Path $Root "app-data/desktop"
 $sdk=Join-Path $Root 'sdk'
@@ -25,10 +25,11 @@ $jars = foreach ($file in $pins.Keys) {
 $gradle=Get-ChildItem "$HOME/.gradle/wrapper/dists/gradle-8.14.3-bin","$env:GRADLE_USER_HOME/wrapper/dists/gradle-8.14.3-bin" -Filter gradle.bat -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 if (!$gradle) { $gradle=(Get-Command gradle.bat).Source }
 $flags=@()
+if ($AudioCheck) { $flags+=@(":audio:audioCheck","-Pfixtures=$Root/app-data/audio-test") }
 if ($Offline) { $flags+='--offline' }
 & $gradle -p $PSScriptRoot "-Psdk=$sdk" '-Pkotlin.compiler.execution.strategy=in-process' --max-workers=2 @flags build installDist runtimeAudit
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-if (!$BuildOnly) {
+if (!$BuildOnly -and !$AudioCheck) {
     & "$PSScriptRoot/build/install/miumiu/bin/miumiu.bat"
     exit $LASTEXITCODE
 }
