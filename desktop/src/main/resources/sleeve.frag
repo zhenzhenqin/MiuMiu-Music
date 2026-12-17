@@ -13,7 +13,7 @@ void main(){
     float aa=max(.6,fwidth(d));
     float mask=1.-smoothstep(-aa,0.,d);
     vec2 s=abs((p-vec2(.0,.038))*u_Side)-(.465*u_Side-20.);
-    float shadow=.62*(1.-smoothstep(-15.,42.,length(max(s,0.))-20.));
+    float shadow=.62*(1.-smoothstep(-.0375*u_Side,.105*u_Side,length(max(s,0.))-20.));
     col+=.075*(1.-smoothstep(0.,1.6,abs(d)));
     fragColor=vec4(col*mask,mask+shadow*(1.-mask));
 }

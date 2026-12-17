@@ -155,7 +155,7 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
         gpu.bind(old)
     }
     private fun channel(c:Int,shift:Int)=(c shr shift and 255)/255f
-    fun page(width:Int,height:Int,time:Float,scene:Scene,page:Immersive) {
+    fun page(width:Int,height:Int,time:Float,scene:Scene,page:Immersive,browser:Browser) {
         gpu.verify()
         if(w!=width || h!=height) resize(width,height)
         if(current==0) {
@@ -184,7 +184,7 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
         gpu.quad()
         backdrop(true)
         glEnable(GL_BLEND)
-        page.draw(this,scene)
+        if(browser.tab==3) page.draw(this,scene) else browser.draw(this,scene,page)
         gpu.verify()
     }
     override fun stamp(item:Stamp,x:Float,y:Float,alpha:Float,scale:Float,color:Int,center:Boolean) {
@@ -195,6 +195,26 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
         val width=item.w*scale
         val height=item.h*scale
         gpu.quad(x-(if(center) width/2 else 3f),y-height/2,width,height)
+    }
+    private val slots by lazy { IntArray(14){gpu.texture()} }
+    private val resident=LinkedHashMap<java.nio.file.Path,Int>(16,.75f,true)
+    fun thumbnail(art:Artwork?,x:Float,y:Float,size:Float) {
+        if(art==null || art.pixels==null) {
+            round(x,y,size,size,0xffffff,.09f)
+            stamp(ink.icon(Symbol.PLAY),x+size/2,y+size/2,.5f)
+            return
+        }
+        val tex=resident.getOrPut(art.track.file) {
+            val id=if(resident.size==slots.size) resident.remove(resident.keys.first())!! else slots[resident.size]
+            upload(id,art)
+            id
+        }
+        sleeve.setupImage()
+        sleeve.sampler("Old",0); sleeve.sampler("New",1)
+        sleeve.scalar("Mix",1f)
+        sleeve.scalar("Side",maxOf(size,100f))
+        gpu.bind(tex,1); gpu.bind(tex)
+        gpu.quad(x-size*.12f,y-size*.12f,size*1.24f,size*1.24f)
     }
     override fun cover(x:Float,y:Float,side:Float) {
         sleeve.setupImage()

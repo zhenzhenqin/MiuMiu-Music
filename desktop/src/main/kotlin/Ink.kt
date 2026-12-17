@@ -9,7 +9,7 @@ import java.awt.image.DataBufferByte
 import java.text.AttributedString
 import kotlin.math.ceil
 
-enum class Symbol { PREV,NEXT,PLAY,PAUSE,FOLDER,LIST,ONE,VOLUME,CLOSE }
+enum class Symbol { PREV,NEXT,PLAY,PAUSE,FOLDER,LIST,ONE,VOLUME,CLOSE,BACK }
 data class Stamp(val tex:Int,val w:Float,val h:Float)
 private data class Key(val text:String,val size:Int,val width:Int,val bold:Boolean,val lines:Int,val symbol:Symbol?=null)
 
@@ -117,6 +117,7 @@ class Ink(private val gpu:Gpu) {
                 g.drawArc(-7,-8,14,16,-46,92)
                 g.drawArc(-11,-12,23,24,-42,84)
             }
+            Symbol.BACK -> poly(-9,-4,0,5,9,-4)
             Symbol.CLOSE -> { poly(-7,-7,7,7); poly(-7,7,7,-7) }
             Symbol.LIST -> for(y in listOf(-6,0,6)){ g.fillOval(-11,y-1,3,3); poly(-4,y,10,y) }
             Symbol.ONE -> {

@@ -16,7 +16,7 @@ interface DeskCanvas {
 }
 
 enum class Control(val x:Float,val y:Float=710f) {
-    CLOSE(1224f,48f), PREV(203f), PLAY(266f), NEXT(329f), REPEAT(937f), SOUND(993f), OPEN(1112f)
+    BACK(55f,48f), PREV(238f), PLAY(293f), NEXT(348f), REPEAT(905f), SOUND(957f), OPEN(1049f)
 }
 class Immersive {
     private val split=Spring(140f,22f)
@@ -39,11 +39,11 @@ class Immersive {
         private set
     fun pointer(x:Float,y:Float) {
         onBar=y in 663f..757f && x in 120f..1160f
-        focus=Control.entries.firstOrNull { abs(it.x-x)<25 && abs(it.y-y)<25 }
+        focus=Control.entries.firstOrNull { abs(it.x-x)<24 && abs(it.y-y)<25 }
         animating=true
     }
-    fun update(s:PlaybackState,next:Artwork?,dt:Float) {
-        val ready=next ?: if(s.track!=null) art else null
+    fun update(s:PlaybackState,next:Artwork?,dt:Float,reduced:Boolean=false) {
+        val ready=next?.takeIf { it.track.file==s.track?.file }
         val changed=ready!==art
         if(changed) {
             art=ready
@@ -58,7 +58,7 @@ class Immersive {
         if(changed || abs(target-scroll.x)>3) { scroll.x=target; scroll.v=0f }
         animating=false
         fun Spring.to(goal:Float) {
-            step(goal,dt)
+            if(reduced) { x=goal; v=0f } else step(goal,dt)
             if(x!=goal || v!=0f) animating=true
         }
         scroll.to(target)
@@ -79,7 +79,7 @@ class Immersive {
         val cx=640f-306f*splitX
         val side=400*coverScale.x
         val centered=splitX<.5f
-        stamp(ink.text("miumiu",25,160,true),52f,48f,center=false)
+        stamp(ink.text("miumiu",25,160,true),95f,48f,center=false)
         cover(cx,310f,side)
         val title=when(s.status) {
             Status.ERROR -> s.error
@@ -96,15 +96,15 @@ class Immersive {
         stamp(ink.text(detail,18,width),origin,if(multiline) 620f else 600f,.72f,center=centered)
         drawLyrics(track?.lyrics.orEmpty(),((splitX-.72f)/.28f).coerceIn(0f,1f))
         val extra=stretch.x*12f
-        pill(LayoutBounds(126-extra,670-extra*.25f,1028+2*extra,80+extra*.5f))
+        pill(LayoutBounds(186-extra,677-extra*.2f,908+2*extra,66+extra*.4f))
         val progress=scene.progress
         stamp(ink.text(scene.clock((progress*s.duration).toLong()),14,64,true),402f,710f,.85f)
         stamp(ink.text(scene.clock(s.duration),14,64,true),862f,710f,.78f)
         round(441f,708f,382f,4f,WHITE,.25f)
         round(441f,708f,382f*progress,4f,tint,1f)
         round(436f+382*progress,705f,10f,10f,WHITE,1f)
-        round(1018f,708f,54f,4f,WHITE,.23f)
-        round(1018f,708f,54*s.volume,4f,WHITE,.95f)
+        round(983f,708f,34f,4f,WHITE,.23f)
+        round(983f,708f,34*s.volume,4f,WHITE,.95f)
         for(c in Control.entries) {
             val symbol=when(c) {
                 Control.PREV -> Symbol.PREV
@@ -113,12 +113,12 @@ class Immersive {
                 Control.REPEAT -> if(s.repeatOne) Symbol.ONE else Symbol.LIST
                 Control.OPEN -> Symbol.FOLDER
                 Control.SOUND -> Symbol.VOLUME
-                Control.CLOSE -> Symbol.CLOSE
+                Control.BACK -> Symbol.BACK
             }
             val h=hover.getValue(c).x
             val k=1+.08f*h-.14f*press.getValue(c).x
             val play=c==Control.PLAY
-            val r=(if(play) 24 else 19)*k
+            val r=(if(play) 21 else 19)*k
             round(c.x-r,c.y-r,2*r,2*r,WHITE,if(play) .96f else .12f*h)
             val color=when {
                 play -> 0x1b1b22

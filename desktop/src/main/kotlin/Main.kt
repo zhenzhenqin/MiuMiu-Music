@@ -11,7 +11,7 @@ import org.lwjgl.opengl.GL32C.*
 import java.nio.file.Files
 import java.nio.file.Path
 
-class DesktopPlatform(val window:Long,val player:PlaybackController) {
+class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     private val fw=IntArray(1)
     private val fh=IntArray(1)
     val w get()=fw[0]
@@ -19,6 +19,10 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
     val scene=Scene()
     val page=Immersive()
     private val library=LibraryArt()
+    val catalog=Catalog(root)
+    val browser=Browser(catalog,player,::choose)
+    private var lastPlayed:Path?=null
+    var testing=false
     private var unmuted=.35f
     private var mx=-1f
     private var my=-1f
@@ -26,20 +30,30 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
     @Volatile private var picker:FileDialog?=null
     @Volatile private var shuttingDown=false
     private var adjustVolume=false
-    private fun choose() = EventQueue.invokeLater {
+    private fun choose(folder:Boolean=false):Unit {
+        EventQueue.invokeLater {
         if(picker!=null || shuttingDown) return@invokeLater
+        if(folder) {
+            val chooser=javax.swing.JFileChooser()
+            chooser.fileSelectionMode=javax.swing.JFileChooser.DIRECTORIES_ONLY
+            if(chooser.showOpenDialog(null)==javax.swing.JFileChooser.APPROVE_OPTION && !shuttingDown)
+                catalog.import(listOf(chooser.selectedFile.toPath()))
+            return@invokeLater
+        }
         val dialog=FileDialog(null as java.awt.Frame?, "打开本地音乐",FileDialog.LOAD)
         picker=dialog
         try {
             dialog.isMultipleMode=true
             dialog.isVisible=true
-            player.open(dialog.files.map { it.toPath() })
+            if(!shuttingDown) catalog.import(dialog.files.map { it.toPath() },player::open)
         } finally { dialog.dispose(); picker=null }
+    }
     }
     fun shutdown() {
         shuttingDown=true
-        library.close()
         EventQueue.invokeLater { picker?.dispose() }
+        catalog.close()
+        library.close()
     }
     fun measure()=glfwGetFramebufferSize(window,fw,fh)
     private fun pointer(x:Double,y:Double) {
@@ -51,30 +65,48 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
         val k=minOf(w/1280f,h/800f)
         mx=(x.toFloat()*w/ww[0]-w/2f)/k+640
         my=(y.toFloat()*h/wh[0]-h/2f)/k+400
+        browser.mx=mx; browser.my=my
         page.pointer(mx,my)
-        if(scene.dragging!=null) scene.dragging=((mx-441)/382).coerceIn(0f,1f)
-        if(adjustVolume) player.volume((mx-1018)/54)
+        if(scene.dragging!=null) scene.dragging=fraction()
+        if(adjustVolume) player.volume((mx-983)/34)
         dirty=true
     }
+    private fun fraction()=(if(browser.tab==3) (mx-441)/382 else (mx-727)/214).coerceIn(0f,1f)
     init {
+        player.volume(catalog.state.volume)
+        glfwSetScrollCallback(window) { _,_,dy ->
+            if(browser.tab==1) browser.offset=(browser.offset-dy.toInt()).coerceIn(0,browser.scrollMax)
+            dirty=true
+        }
+        glfwSetCharCallback(window) { _,cp ->
+            if(browser.search && browser.query.length<80) {
+                browser.query+=String(Character.toChars(cp)); browser.offset=0; dirty=true
+            }
+        }
         glfwSetWindowSizeLimits(window,640,400,GLFW_DONT_CARE,GLFW_DONT_CARE)
         glfwSetCursorPosCallback(window) { _,x,y -> pointer(x,y) }
         glfwSetCursorEnterCallback(window) { _,inside -> if(!inside) { mx=-1f; page.pointer(mx,my); dirty=true } }
         glfwSetMouseButtonCallback(window) { _,button,action,_ ->
-            if(button==GLFW_MOUSE_BUTTON_LEFT) {
-                if(action==GLFW_PRESS) {
+            if(!testing && button==GLFW_MOUSE_BUTTON_LEFT) {
+                if(browser.tab!=3) {
+                    if(action==GLFW_PRESS && my in 686f..734f && mx in 718f..950f) scene.dragging=fraction()
+                    if(action==GLFW_RELEASE) {
+                        scene.dragging?.let { player.seek(it) } ?: browser.click(mx,my)
+                        scene.dragging=null
+                    }
+                } else if(action==GLFW_PRESS) {
                     page.pressed=page.focus
                     when {
                         my in 688f..732f && mx in 430f..832f -> scene.dragging=((mx-441)/382).coerceIn(0f,1f)
-                        my in 688f..732f && mx in 1018f..1082f -> {
+                        my in 688f..732f && mx in 981f..1022f -> {
                             adjustVolume=true
-                            player.volume((mx-1018)/54)
+                            player.volume((mx-983)/34)
                         }
                     }
                 } else {
                     if(page.focus==page.pressed && !adjustVolume && scene.dragging==null) when(page.focus) {
                         Control.OPEN -> choose()
-                        Control.CLOSE -> glfwSetWindowShouldClose(window,true)
+                        Control.BACK -> browser.back()
                         Control.PREV -> player.move(-1)
                         Control.NEXT -> player.move(1)
                         Control.REPEAT -> player.repeatOne()
@@ -95,12 +127,23 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
             dirty=true
         }
         glfwSetDropCallback(window) { _,count,names ->
-            player.open(List(count) { Path.of(GLFWDropCallback.getName(names,it)) })
+            catalog.import(List(count) { Path.of(GLFWDropCallback.getName(names,it)) },player::open)
         }
         glfwSetKeyCallback(window) { _,key,_,action,_ ->
-            if(action==GLFW_PRESS) when(key) {
-                GLFW_KEY_ESCAPE -> glfwSetWindowShouldClose(window,true)
+            if(browser.search) {
+                if(action!=GLFW_RELEASE) when(key) {
+                    GLFW_KEY_BACKSPACE -> if(browser.query.isNotEmpty()) browser.query=browser.query.dropLast(1)
+                    GLFW_KEY_V -> if(glfwGetKey(window,GLFW_KEY_LEFT_CONTROL)==GLFW_PRESS ||
+                        glfwGetKey(window,GLFW_KEY_RIGHT_CONTROL)==GLFW_PRESS) {
+                        browser.query=(browser.query+glfwGetClipboardString(window).orEmpty().lineSequence().first()).take(80)
+                        browser.offset=0
+                    }
+                    GLFW_KEY_ESCAPE,GLFW_KEY_ENTER -> browser.search=false
+                }
+            } else if(action==GLFW_PRESS) when(key) {
+                GLFW_KEY_ESCAPE -> if(browser.tab==3) browser.back() else glfwSetWindowShouldClose(window,true)
                 GLFW_KEY_SPACE -> player.toggle()
+                GLFW_KEY_ENTER -> if(browser.tab==3) browser.back() else if(player.state.track!=null) browser.go(3)
                 GLFW_KEY_O -> choose()
                 GLFW_KEY_R -> player.repeatOne()
                 GLFW_KEY_S -> player.stop()
@@ -108,7 +151,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
                 GLFW_KEY_RIGHT -> player.move(1)
                 GLFW_KEY_UP -> player.volume(player.state.volume+.05f)
                 GLFW_KEY_DOWN -> player.volume(player.state.volume-.05f)
-                GLFW_KEY_B -> scene.moving=!scene.moving
+                GLFW_KEY_B -> catalog.change { it.copy(dynamic=!it.dynamic) }
             }
             dirty=true
         }
@@ -124,6 +167,10 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
     }
     fun minimized()=glfwGetWindowAttrib(window,GLFW_ICONIFIED)==GLFW_TRUE
     fun loop(renderer:Renderer,monitor:PageMonitor?=null) {
+        testing=monitor is LibraryReview
+        var lastState=catalog.state
+        var revision=-1
+        var busy=false
         var time=0f
         var last=glfwGetTime()
         while(!glfwWindowShouldClose(window)) {
@@ -131,6 +178,15 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
             measure()
             val snapshot=player.state
             if(snapshot!=scene.state) { scene.state=snapshot; dirty=true }
+            val st=catalog.state
+            if(st!==lastState || revision!=catalog.revision || busy!=catalog.busy) {
+                dirty=true; lastState=st; revision=catalog.revision; busy=catalog.busy
+            }
+            val song=snapshot.track
+            if((monitor==null || monitor is LibraryReview) && song!=null && snapshot.outputMicros>0 && song.file!=lastPlayed) {
+                lastPlayed=song.file
+                catalog.played(song)
+            }
             monitor?.tick(this)
             if(minimized() || w==0 || h==0) {
                 glfwWaitEventsTimeout(.25)
@@ -139,15 +195,15 @@ class DesktopPlatform(val window:Long,val player:PlaybackController) {
             val now=glfwGetTime()
             val dt=(now-last).toFloat().coerceAtMost(.05f)
             last=now
-            val moving=scene.moving && snapshot.status==Status.PLAYING
+            val moving=st.dynamic && !st.reduced && snapshot.status==Status.PLAYING
             if(moving) time+=dt
             val art=library.poll(snapshot.track)
-            if(monitor==null && !dirty && !moving && !page.animating && page.art===art) {
+            if(monitor==null && !browser.animating && !dirty && !moving && !page.animating && page.art===art) {
                 glfwWaitEventsTimeout(.20)
                 continue
             }
-            page.update(snapshot,art,dt)
-            renderer.page(w,h,time,scene,page)
+            page.update(snapshot,art,dt,st.reduced)
+            renderer.page(w,h,time,scene,page,browser)
             monitor?.frame(this)
             glfwSwapBuffers(window)
             // Vsync may be 120/144 Hz. Bound animation work even there.
@@ -175,12 +231,14 @@ fun main(args:Array<String>) {
         glfwSwapInterval(1)
         println("GPU=${glGetString(GL_RENDERER)} GL=${glGetString(GL_VERSION)}")
         PlaybackController().use { player ->
-            val host=DesktopPlatform(win,player)
+            val host=DesktopPlatform(win,player,root)
             try {
                 Gpu().use { gpu ->
                     gpu.init()
                     val renderer=Renderer(gpu)
+                    if(args.firstOrNull() in listOf("--review","--record","--snapshot","--soak")) host.browser.go(3)
                     when(args.firstOrNull()) {
+                        "--library-check","--library-restore" -> host.loop(renderer,LibraryReview(gpu,root,args[0]=="--library-restore"))
                         "--review","--record" -> PageReview(gpu,root,args[0]=="--record").use {
                             player.open(it.paths)
                             host.loop(renderer,it)
@@ -192,7 +250,7 @@ fun main(args:Array<String>) {
                             host.loop(renderer,WindowCheck(gpu,root,args[0]=="--soak"))
                         }
                         else -> {
-                            player.open(args.map { Path.of(it) })
+                            if(args.isNotEmpty()) host.catalog.import(args.map { Path.of(it) },player::open)
                             host.loop(renderer)
                         }
                     }

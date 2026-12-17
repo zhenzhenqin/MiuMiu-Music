@@ -42,9 +42,10 @@ class LibraryArt:Closeable {
     }
     private var job:Future<*>?=null
     private var requested:Path?=null
+    @Volatile private var completed=-1L
     private val epoch=java.util.concurrent.atomic.AtomicLong()
     @Volatile private var ready:Artwork?=null
-    init { Logger.getLogger("org.jaudiotagger").level=Level.OFF }
+    companion object { private val tagLog=Logger.getLogger("org.jaudiotagger").apply { level=Level.OFF } }
 
     fun poll(track:Track?):Artwork? {
         if(track?.file!=requested) {
@@ -57,10 +58,11 @@ class LibraryArt:Closeable {
                 if(id==epoch.get()) {
                     cache[track.file]=art
                     ready=art
+                    completed=id
                 }
             }
         }
-        return ready?.takeIf { it.track.file==track?.file }
+        return ready?.takeIf { completed==epoch.get() }?.takeIf { it.track.file==track?.file }
     }
     override fun close() {
         epoch.incrementAndGet()
@@ -68,14 +70,14 @@ class LibraryArt:Closeable {
         worker.shutdownNow()
         check(worker.awaitTermination(2,TimeUnit.SECONDS)) { "Artwork worker timeout" }
     }
-    private fun regular(p:Path,limit:Long)=Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && Files.size(p) in 1..limit
-    private fun read(base:Track):Artwork {
+    private fun regular(p:Path,limit:Long)=localPath(p) && Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && Files.size(p) in 1..limit
+    internal fun read(base:Track,metadataOnly:Boolean=false):Artwork {
         val file=base.file.toAbsolutePath().normalize()
-        if(file.toString().startsWith("\\\\") || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) return Artwork(base)
+        if(!localPath(file) || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) return Artwork(base)
         fun sibling(ext:String)=file.resolveSibling(file.fileName.toString().substringBeforeLast('.')+"."+ext)
         val lrc=sibling("lrc")
         val lyrics=try {
-            if(regular(lrc,524288)) parseLyrics(Files.readString(lrc)) else emptyList()
+            if(!metadataOnly && regular(lrc,524288)) parseLyrics(Files.readString(lrc)) else emptyList()
         } catch(_:Exception) { emptyList() }
         val tag=try {
             if(file.fileName.toString().substringAfterLast('.').lowercase() in setOf("flac","mp3","ogg")
@@ -84,6 +86,7 @@ class LibraryArt:Closeable {
         fun field(key:FieldKey)=try { tag?.getFirst(key)?.trim()?.take(512).orEmpty() } catch(_:Exception) { "" }
         val info=base.copy(title=field(FieldKey.TITLE).ifBlank { base.title },artist=field(FieldKey.ARTIST),
             album=field(FieldKey.ALBUM),lyrics=lyrics)
+        if(metadataOnly) return Artwork(info)
         for(ext in listOf("jpg","png","jpeg","embedded")) {
             if(Thread.interrupted()) throw CancellationException()
             val path=if(ext=="embedded") file else sibling(ext)
