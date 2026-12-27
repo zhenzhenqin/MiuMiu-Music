@@ -18,9 +18,11 @@ class Ink(private val gpu:Gpu) {
     private val cache=LinkedHashMap<Key,Stamp>(48,.75f,true)
     private val pool=IntArray(40){gpu.texture()}
     private val context=FontRenderContext(null,true,true)
-    private val latin=listOf("Regular","SemiBold").map { weight ->
-        javaClass.getResourceAsStream("/assets/dangomusic/fonts/Inter-$weight-cut.ttf")!!.use {
-            Font.createFont(Font.TRUETYPE_FONT,it)
+    private companion object {
+        val latin=listOf("Regular","SemiBold").map { weight ->
+            Ink::class.java.getResourceAsStream("/assets/dangomusic/fonts/Inter-$weight-cut.ttf")!!.use {
+                Font.createFont(Font.TRUETYPE_FONT,it)
+            }
         }
     }
     private fun layout(value:String,key:Key):TextLayout {

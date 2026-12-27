@@ -5,7 +5,7 @@ import me.sorihiko.dango.ui.LayoutBounds
 import me.sorihiko.dango.musicui.Spring
 import java.nio.file.Path
 
-class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Boolean)->Unit) {
+class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Boolean)->Unit,val shell:DesktopShell) {
     var tab=0
     private var previous=0
     private val nav=Spring(250f,28f)
@@ -64,13 +64,14 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
             }
         }
         label("miumiu",62,58,27,b=true)
+        button("Mini  ·  M",1100,58,116){shell.request(Action.MINI)}
         pill(LayoutBounds(458f,32f,364f,52f))
         round(464+120*nav.x,38f,112f,40f,WHITE,.17f)
         listOf("首页","音乐库","设置").forEachIndexed { i,t ->
             val over=hit(460+i*120,32,118,52){go(i)}
             label(t,520+i*120,58,17,110,if(over || tab==i) 1f else .65f,true,true)
         }
-        if(catalog.message.isNotBlank()) label(catalog.message,944,58,14,280,.85f)
+        if(catalog.message.isNotBlank()) label(catalog.message,858,58,14,225,.85f)
         fun rows(list:List<Track>,start:Int,y:Int,count:Int,remove:Boolean) {
             list.drop(start).take(count).forEachIndexed { i,t ->
                 val cy=y+i*65
@@ -143,6 +144,20 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
                     catalog.change { it.copy(volume=v) }
                 }
                 button("管理音乐库",900,524,140){go(1)}
+                label("窗口行为",238,606,21,b=true)
+                if(shell.trayAvailable) {
+                    if(shell.media.available) button(if(shell.flag("island")) "切歌浮窗 · 开" else "切歌浮窗 · 关",330,606,140) {
+                        shell.set("island",!shell.flag("island"))
+                    }
+                    button(if(shell.flag("minTray")) "最小化到托盘" else "最小化到任务栏",482,606,172){
+                        shell.set("minTray",!shell.flag("minTray"))
+                    }
+                    button(if(shell.flag("closeTray")) "关闭到托盘" else "关闭即退出",670,606,148){
+                        shell.set("closeTray",!shell.flag("closeTray"))
+                    }
+                    button("转入托盘",834,606,102){shell.request(Action.TRAY)}
+                }
+                button("退出",952,606,88){shell.request(Action.EXIT)}
             }
         }
         pill(LayoutBounds(174f,676f,932f,68f))

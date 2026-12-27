@@ -19,7 +19,7 @@ class Scene {
 }
 
 // Port of modern GlassBackdrop. The window owns GL state, no Minecraft state restoration.
-class Renderer(private val gpu:Gpu):DeskCanvas {
+class Renderer(private val gpu:Gpu,private val designW:Int=1280,private val designH:Int=800):DeskCanvas {
     private val background=gpu.Program("light","quad")
     private val copy=gpu.Program("quad")
     private val blur=gpu.Program("ui/glass_blur","quad")
@@ -39,17 +39,23 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
     private fun resize(width:Int,height:Int) {
         w=width
         h=height
-        val k=minOf(w/1280f,h/800f)
+        val k=minOf(w/designW.toFloat(),h/designH.toFloat())
         matrix[0]=k
         matrix[5]=k
         matrix[10]=1f
-        matrix[12]=(w-1280*k)/2
-        matrix[13]=(h-800*k)/2
+        matrix[12]=(w-designW*k)/2
+        matrix[13]=(h-designH*k)/2
         matrix[15]=1f
         targets.forEach { it.resize(w,h) }
         gpu.bind(capture)
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,0L)
         gpu.verify()
+    }
+    fun suspendBackdrop() {
+        if(w>1 && h>1) {
+            resize(1,1)
+            screen()
+        }
     }
     private fun screen() {
         glBindFramebuffer(GL_FRAMEBUFFER,0)
@@ -155,7 +161,7 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
         gpu.bind(old)
     }
     private fun channel(c:Int,shift:Int)=(c shr shift and 255)/255f
-    fun page(width:Int,height:Int,time:Float,scene:Scene,page:Immersive,browser:Browser) {
+    fun page(width:Int,height:Int,time:Float,scene:Scene,page:Immersive,browser:Browser,mini:Mini?=null) {
         gpu.verify()
         if(w!=width || h!=height) resize(width,height)
         if(current==0) {
@@ -184,7 +190,7 @@ class Renderer(private val gpu:Gpu):DeskCanvas {
         gpu.quad()
         backdrop(true)
         glEnable(GL_BLEND)
-        if(browser.tab==3) page.draw(this,scene) else browser.draw(this,scene,page)
+        if(mini!=null) mini.paint(this) else if(browser.tab==3) page.draw(this,scene) else browser.draw(this,scene,page)
         gpu.verify()
     }
     override fun stamp(item:Stamp,x:Float,y:Float,alpha:Float,scale:Float,color:Int,center:Boolean) {

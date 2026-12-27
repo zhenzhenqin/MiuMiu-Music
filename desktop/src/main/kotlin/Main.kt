@@ -20,7 +20,9 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     val page=Immersive()
     private val library=LibraryArt()
     val catalog=Catalog(root)
-    val browser=Browser(catalog,player,::choose)
+    val shell=DesktopShell(this,root)
+    val browser=Browser(catalog,player,::choose,shell)
+    fun refresh() { dirty=true }
     private var lastPlayed:Path?=null
     var testing=false
     private var unmuted=.35f
@@ -28,16 +30,20 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     private var my=-1f
     private var dirty=true
     @Volatile private var picker:FileDialog?=null
+    @Volatile private var directoryPicker:javax.swing.JFileChooser?=null
     @Volatile private var shuttingDown=false
     private var adjustVolume=false
     private fun choose(folder:Boolean=false):Unit {
         EventQueue.invokeLater {
-        if(picker!=null || shuttingDown) return@invokeLater
+        if(picker!=null || directoryPicker!=null || shuttingDown) return@invokeLater
         if(folder) {
             val chooser=javax.swing.JFileChooser()
             chooser.fileSelectionMode=javax.swing.JFileChooser.DIRECTORIES_ONLY
-            if(chooser.showOpenDialog(null)==javax.swing.JFileChooser.APPROVE_OPTION && !shuttingDown)
-                catalog.import(listOf(chooser.selectedFile.toPath()))
+            directoryPicker=chooser
+            try {
+                if(chooser.showOpenDialog(null)==javax.swing.JFileChooser.APPROVE_OPTION && !shuttingDown)
+                    catalog.import(listOf(chooser.selectedFile.toPath()))
+            } finally { directoryPicker=null }
             return@invokeLater
         }
         val dialog=FileDialog(null as java.awt.Frame?, "打开本地音乐",FileDialog.LOAD)
@@ -51,7 +57,8 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     }
     fun shutdown() {
         shuttingDown=true
-        EventQueue.invokeLater { picker?.dispose() }
+        EventQueue.invokeLater { picker?.dispose();directoryPicker?.cancelSelection() }
+        shell.close()
         catalog.close()
         library.close()
     }
@@ -144,6 +151,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                 GLFW_KEY_ESCAPE -> if(browser.tab==3) browser.back() else glfwSetWindowShouldClose(window,true)
                 GLFW_KEY_SPACE -> catalog.transport { player.toggle() }
                 GLFW_KEY_ENTER -> if(browser.tab==3) browser.back() else if(player.state.track!=null) browser.go(3)
+                GLFW_KEY_M -> shell.request(Action.MINI)
                 GLFW_KEY_O -> choose()
                 GLFW_KEY_R -> player.repeatOne()
                 GLFW_KEY_S -> catalog.transport { player.stop() }
@@ -167,14 +175,15 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     }
     fun minimized()=glfwGetWindowAttrib(window,GLFW_ICONIFIED)==GLFW_TRUE
     fun loop(renderer:Renderer,monitor:PageMonitor?=null) {
-        testing=monitor is LibraryReview
+        testing=monitor is LibraryReview || monitor is DesktopCheck
         var lastState=catalog.state
         var revision=-1
         var busy=false
         var time=0f
         var last=glfwGetTime()
-        while(!glfwWindowShouldClose(window)) {
+        while(true) {
             glfwPollEvents()
+            if(!shell.pump()) break
             measure()
             val snapshot=player.state
             if(snapshot!=scene.state) { scene.state=snapshot; dirty=true }
@@ -188,7 +197,11 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                 catalog.played(song)
             }
             monitor?.tick(this)
-            if(minimized() || w==0 || h==0) {
+            val mini=shell.mini
+            val art=library.poll(snapshot.track)
+            shell.media.update(snapshot,art)
+            if(shell.hidden) renderer.suspendBackdrop()
+            if(shell.hidden || (if(mini==null) minimized() || w==0 || h==0 else glfwGetWindowAttrib(mini.window,GLFW_ICONIFIED)!=0)) {
                 glfwWaitEventsTimeout(.25)
                 continue
             }
@@ -197,17 +210,16 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
             last=now
             val moving=st.dynamic && !st.reduced && snapshot.status==Status.PLAYING
             if(moving) time+=dt
-            val art=library.poll(snapshot.track)
-            if(monitor==null && !browser.animating && !dirty && !moving && !page.animating && page.art===art) {
+            if(mini==null && monitor==null && !browser.animating && !dirty && !moving && !page.animating && page.art===art) {
                 glfwWaitEventsTimeout(.20)
                 continue
             }
             page.update(snapshot,art,dt,st.reduced)
-            renderer.page(w,h,time,scene,page,browser)
+            if(mini!=null) mini.draw(time,dt) else renderer.page(w,h,time,scene,page,browser)
             monitor?.frame(this)
-            glfwSwapBuffers(window)
+            glfwSwapBuffers(mini?.window ?: window)
             // Vsync may be 120/144 Hz. Bound animation work even there.
-            val remaining=1.0/60.0-(glfwGetTime()-now)
+            val remaining=1.0/(if(mini!=null) 30.0 else 60.0)-(glfwGetTime()-now)
             if(remaining>0) java.util.concurrent.locks.LockSupport.parkNanos((remaining*1e9).toLong())
             dirty=false
         }
@@ -237,23 +249,34 @@ fun main(args:Array<String>) {
                     gpu.init()
                     val renderer=Renderer(gpu)
                     if(args.firstOrNull() in listOf("--review","--record","--snapshot","--soak")) host.browser.go(3)
-                    when(args.firstOrNull()) {
-                        "--library-check","--library-restore" -> host.loop(renderer,LibraryReview(gpu,root,args[0]=="--library-restore"))
-                        "--review","--record" -> PageReview(gpu,root,args[0]=="--record").use {
-                            player.open(it.paths)
-                            host.loop(renderer,it)
+                    try {
+                        when(args.firstOrNull()) {
+                            "--library-check","--library-restore" -> host.loop(renderer,LibraryReview(gpu,root,args[0]=="--library-restore"))
+                            "--review","--record" -> PageReview(gpu,root,args[0]=="--record").use {
+                                player.open(it.paths)
+                                host.loop(renderer,it)
+                            }
+                            "--desktop-check" -> {
+                                host.shell.install()
+                                player.volume(.03f)
+                                player.open(listOf("amber.mp3","tide.flac").map { root.resolve("songs").resolve(it) })
+                                val review=DesktopCheck(gpu,root)
+                                host.loop(renderer,review)
+                                review.verify()
+                            }
+                            "--verify" -> verifyWindow(host,renderer,gpu,root)
+                            "--capture" -> capture(host,renderer,gpu,root)
+                            "--soak","--snapshot" -> {
+                                player.open(listOf(Path.of(args[1])))
+                                host.loop(renderer,WindowCheck(gpu,root,args[0]=="--soak"))
+                            }
+                            else -> {
+                                host.shell.install()
+                                if(args.isNotEmpty()) host.catalog.import(args.map { Path.of(it) },player::open)
+                                host.loop(renderer)
+                            }
                         }
-                        "--verify" -> verifyWindow(host,renderer,gpu,root)
-                        "--capture" -> capture(host,renderer,gpu,root)
-                        "--soak","--snapshot" -> {
-                            player.open(listOf(Path.of(args[1])))
-                            host.loop(renderer,WindowCheck(gpu,root,args[0]=="--soak"))
-                        }
-                        else -> {
-                            if(args.isNotEmpty()) host.catalog.import(args.map { Path.of(it) },player::open)
-                            host.loop(renderer)
-                        }
-                    }
+                    } finally { host.shell.dismiss() }
                 }
             } finally { host.shutdown() }
         }

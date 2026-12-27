@@ -1,0 +1,9 @@
+SMTC init=0
+PASS pin and framebuffer resize
+continuity ms=6610..12750 generation=1
+cycles=30 mainLive=63 pos=16880
+island shownWithoutFocus=true
+island shownWithoutFocus=true
+PASS mini pause seek next prev back
+PASS tray pause resume next previous restore close-to-tray
+stage=17 sample=exit

@@ -4,7 +4,10 @@ plugins {
 }
 repositories { mavenCentral() }
 kotlin { jvmToolchain(21) }
-application { mainClass.set("miumiu.MainKt") }
+application {
+    mainClass.set("miumiu.MainKt")
+    applicationDefaultJvmArgs=listOf("-Xms16m","-XX:TieredStopAtLevel=1","-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=25")
+}
 
 // Only pure types. Do not package network services, mod entry points or their resources.
 kotlin.sourceSets.main {
@@ -41,3 +44,12 @@ tasks.register<JavaExec>("catalogCheck") {
     mainClass.set("miumiu.CatalogCheckKt")
     args(providers.gradleProperty("fixtures").orElse("D:/MiuMiu/app-data/audio-test").get())
 }
+
+val buildMedia by tasks.registering(Exec::class) {
+    onlyIf { System.getProperty("os.name").startsWith("Windows") }
+    inputs.files("native/media.cpp","native/build.cmd")
+    outputs.file(layout.buildDirectory.file("media/media.dll"))
+    environment("JAVA_HOME",System.getProperty("java.home"))
+    commandLine("cmd.exe","/d","/c","native\\build.cmd")
+}
+distributions.main { contents { from(buildMedia) { into("lib") } } }
