@@ -153,7 +153,7 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
         listOf(Symbol.PREV,if(s.status==Status.PLAYING) Symbol.PAUSE else Symbol.PLAY,Symbol.NEXT).forEachIndexed { i,icon->
             val x=518+53*i
             val over=hit(x-24,686,48,48){
-                if(s.track==null) choose(false) else if(i==1) player.toggle() else player.move(i-1)
+                if(s.track==null) choose(false) else if(i==1) catalog.transport { player.toggle() } else catalog.transport { player.move(i-1) }
             }
             if(over || i==1) round(x-20f,690f,40f,40f,WHITE,if(i==1) .95f else .13f)
             stamp(ink.icon(icon),x.toFloat(),710f,scale=.9f,color=if(i==1) 0x1b1b22 else WHITE)

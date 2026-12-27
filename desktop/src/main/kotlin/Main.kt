@@ -91,7 +91,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                 if(browser.tab!=3) {
                     if(action==GLFW_PRESS && my in 686f..734f && mx in 718f..950f) scene.dragging=fraction()
                     if(action==GLFW_RELEASE) {
-                        scene.dragging?.let { player.seek(it) } ?: browser.click(mx,my)
+                        scene.dragging?.let { catalog.transport { player.seek(it) } } ?: browser.click(mx,my)
                         scene.dragging=null
                     }
                 } else if(action==GLFW_PRESS) {
@@ -107,10 +107,10 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                     if(page.focus==page.pressed && !adjustVolume && scene.dragging==null) when(page.focus) {
                         Control.OPEN -> choose()
                         Control.BACK -> browser.back()
-                        Control.PREV -> player.move(-1)
-                        Control.NEXT -> player.move(1)
+                        Control.PREV -> catalog.transport { player.move(-1) }
+                        Control.NEXT -> catalog.transport { player.move(1) }
                         Control.REPEAT -> player.repeatOne()
-                        Control.PLAY -> if(player.state.track==null) choose() else player.toggle()
+                        Control.PLAY -> if(player.state.track==null) choose() else catalog.transport { player.toggle() }
                         Control.SOUND -> {
                             val v=player.state.volume
                             if(v>0) unmuted=v
@@ -119,7 +119,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                         null -> if(player.state.track==null && mx in 440f..840f && my in 110f..625f) choose()
                     }
                     page.pressed=null
-                    scene.dragging?.let { player.seek(it) }
+                    scene.dragging?.let { catalog.transport { player.seek(it) } }
                     scene.dragging=null
                     adjustVolume=false
                 }
@@ -142,13 +142,13 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                 }
             } else if(action==GLFW_PRESS) when(key) {
                 GLFW_KEY_ESCAPE -> if(browser.tab==3) browser.back() else glfwSetWindowShouldClose(window,true)
-                GLFW_KEY_SPACE -> player.toggle()
+                GLFW_KEY_SPACE -> catalog.transport { player.toggle() }
                 GLFW_KEY_ENTER -> if(browser.tab==3) browser.back() else if(player.state.track!=null) browser.go(3)
                 GLFW_KEY_O -> choose()
                 GLFW_KEY_R -> player.repeatOne()
-                GLFW_KEY_S -> player.stop()
-                GLFW_KEY_LEFT -> player.move(-1)
-                GLFW_KEY_RIGHT -> player.move(1)
+                GLFW_KEY_S -> catalog.transport { player.stop() }
+                GLFW_KEY_LEFT -> catalog.transport { player.move(-1) }
+                GLFW_KEY_RIGHT -> catalog.transport { player.move(1) }
                 GLFW_KEY_UP -> player.volume(player.state.volume+.05f)
                 GLFW_KEY_DOWN -> player.volume(player.state.volume-.05f)
                 GLFW_KEY_B -> catalog.change { it.copy(dynamic=!it.dynamic) }

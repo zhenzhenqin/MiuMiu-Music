@@ -34,3 +34,10 @@ tasks.register("runtimeAudit") {
         println(it.name)
     } }
 }
+
+tasks.register<JavaExec>("catalogCheck") {
+    dependsOn("testClasses")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("miumiu.CatalogCheckKt")
+    args(providers.gradleProperty("fixtures").orElse("D:/MiuMiu/app-data/audio-test").get())
+}

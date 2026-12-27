@@ -29,7 +29,7 @@ internal fun localPath(path:Path):Boolean = runCatching {
 data class CollectionState(val tracks:List<Track> = emptyList(),val recent:List<Path> = emptyList(),
     val dynamic:Boolean=true,val reduced:Boolean=false,val volume:Float=.35f)
 
-class Catalog(private val root:Path):Closeable {
+class Catalog internal constructor(private val root:Path, private val beforeCheck:(Path)->Unit = {}):Closeable {
     private val db=root.resolve("library.bin")
     private val backup=root.resolve("library.bak")
     private val io=Executors.newSingleThreadExecutor { Thread(it,"library-io").apply { isDaemon=true } }
@@ -112,15 +112,39 @@ class Catalog(private val root:Path):Closeable {
         }
         return null
     }
-    fun playLocal(paths:List<Path>,player:PlaybackController) {
-        scans.execute {
-            val valid=paths.filter { localPath(it) }
-            if(valid.firstOrNull()==paths.firstOrNull()) player.open(valid) else message="文件不可用"
+    // One active validation and one replaceable pending selection. Never wait for tags.
+    private val selections=ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,ArrayBlockingQueue(1),
+        ThreadFactory { Thread(it,"library-selection").apply { isDaemon=true } },
+        ThreadPoolExecutor.DiscardOldestPolicy())
+    @Volatile private var intent=0L
+
+    // Serialize the last intent check and controller submission, never disk I/O.
+    @Synchronized fun transport(action:()->Unit) {
+        intent++
+        action()
+    }
+    @Synchronized fun playLocal(paths:List<Path>,player:PlaybackController) {
+        if(paths.isEmpty() || selections.isShutdown) return
+        val request=++intent
+        selections.execute {
+            val valid=ArrayList<Path>()
+            for(path in paths) {
+                if(request!=intent) return@execute
+                beforeCheck(path)
+                if(localPath(path)) valid.add(path)
+                else if(valid.isEmpty()) break
+            }
+            synchronized(this) {
+                if(request==intent) {
+                    if(valid.isNotEmpty()) player.open(valid) else message="文件不可用"
+                }
+            }
         }
     }
     @Synchronized fun cancel() { epoch.incrementAndGet(); job?.cancel(true); busy=false }
     @Synchronized fun import(paths:List<Path>,play:((List<Path>)->Unit)?=null) {
-        if(paths.isEmpty()) return
+        if(paths.isEmpty() || selections.isShutdown) return
+        val request=if(play!=null) ++intent else intent
         cancel()
         val id=epoch.get()
         busy=true
@@ -129,7 +153,9 @@ class Catalog(private val root:Path):Closeable {
             val found=linkedMapOf<Path,Track>()
             var visits=0
             fun visit(file:Path,depth:Int) {
-                if(id!=epoch.get() || visits++>=4000 || found.size>=1500 || !localPath(file)) return
+                if(id!=epoch.get() || visits++>=4000 || found.size>=1500) return
+                beforeCheck(file)
+                if(!localPath(file)) return
                 if(Files.isDirectory(file,LinkOption.NOFOLLOW_LINKS)) {
                     if(depth>=5 || file.parent==null) return
                     Files.newDirectoryStream(file).use { stream ->
@@ -161,7 +187,7 @@ class Catalog(private val root:Path):Closeable {
                             message="达到导入上限，已保留原有歌曲"
                         if(accepted.isNotEmpty()) {
                             change { s->s.copy(tracks=accepted+s.tracks.filterNot { it.file in found }) }
-                            play?.invoke(accepted.map { it.file })
+                            if(request==intent) play?.invoke(accepted.map { it.file })
                         }
                     }
                 }
@@ -169,7 +195,12 @@ class Catalog(private val root:Path):Closeable {
         }
     }
     override fun close() {
-        cancel()
+        synchronized(this) {
+            intent++
+            selections.shutdownNow()
+            cancel()
+        }
+        check(selections.awaitTermination(3,TimeUnit.SECONDS))
         scans.shutdownNow()
         scans.awaitTermination(3,TimeUnit.SECONDS)
         tags.close()
