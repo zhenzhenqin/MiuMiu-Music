@@ -8,6 +8,7 @@ private const val ROOT = "/assets/dangomusic/shaders/"
 
 // All allocations belong to the window context. Resize only replaces storage.
 class Gpu : Closeable {
+    private var context=0L
     private val owner = Thread.currentThread()
     private val releases = mutableListOf<() -> Unit>()
     private val objects = mutableListOf<() -> Boolean>()
@@ -19,22 +20,25 @@ class Gpu : Closeable {
     }
     fun live() = objects.count { it() }
     fun verify() {
-        check(Thread.currentThread() === owner)
+        check(Thread.currentThread() === owner && org.lwjgl.glfw.GLFW.glfwGetCurrentContext()==context)
         val error = glGetError()
         check(error == GL_NO_ERROR) { "GL error $error" }
     }
     override fun close() {
-        glUseProgram(0)
-        glBindVertexArray(0)
-        glBindFramebuffer(GL_FRAMEBUFFER,0)
-        releases.asReversed().forEach { it() }
-        verify()
-        println("GL released=${objects.size} live=${live()} errors=0")
-        check(live()==0)
+        if(context==0L) return
+        check(Thread.currentThread()===owner && org.lwjgl.glfw.GLFW.glfwGetCurrentContext()==context)
+        cleanup({ glUseProgram(0) },{ glBindVertexArray(0) },{ glBindFramebuffer(GL_FRAMEBUFFER,0) },
+            *releases.asReversed().toTypedArray(),::verify,{
+                println("GL released=${objects.size} live=${live()}")
+                check(live()==0)
+            })
     }
     private var vao = 0
     private var vbo = 0
     fun init() {
+        check(Thread.currentThread()===owner && context==0L)
+        context=org.lwjgl.glfw.GLFW.glfwGetCurrentContext()
+        check(context!=0L)
         vao = own(glGenVertexArrays(),::glIsVertexArray,::glDeleteVertexArrays)
         glBindVertexArray(vao)
         vbo = own(glGenBuffers(),::glIsBuffer,::glDeleteBuffers)

@@ -57,10 +57,9 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     }
     fun shutdown() {
         shuttingDown=true
-        EventQueue.invokeLater { picker?.dispose();directoryPicker?.cancelSelection() }
-        shell.close()
-        catalog.close()
-        library.close()
+        cleanup({
+            EventQueue.invokeAndWait { cleanup({ picker?.dispose() },{ directoryPicker?.cancelSelection() }) }
+        },shell::close,catalog::close,library::close)
     }
     fun measure()=glfwGetFramebufferSize(window,fw,fh)
     private fun pointer(x:Double,y:Double) {
@@ -183,7 +182,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
         var last=glfwGetTime()
         while(true) {
             glfwPollEvents()
-            if(!shell.pump()) break
+            if(!shell.pump(renderer)) break
             measure()
             val snapshot=player.state
             if(snapshot!=scene.state) { scene.state=snapshot; dirty=true }
@@ -210,7 +209,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
             last=now
             val moving=st.dynamic && !st.reduced && snapshot.status==Status.PLAYING
             if(moving) time+=dt
-            if(mini==null && monitor==null && !browser.animating && !dirty && !moving && !page.animating && page.art===art) {
+            if(mini==null && (monitor==null || monitor is PerformanceRun) && !browser.animating && !dirty && !moving && !page.animating && page.art===art) {
                 glfwWaitEventsTimeout(.20)
                 continue
             }
@@ -256,6 +255,10 @@ fun main(args:Array<String>) {
                                 player.open(it.paths)
                                 host.loop(renderer,it)
                             }
+                            "--performance" -> {
+                                host.shell.install()
+                                host.loop(renderer,PerformanceRun(root,args[1],player))
+                            }
                             "--desktop-check" -> {
                                 host.shell.install()
                                 player.volume(.03f)
@@ -281,10 +284,7 @@ fun main(args:Array<String>) {
             } finally { host.shutdown() }
         }
     } finally {
-        if(win!=0L) {
-            glfwFreeCallbacks(win)
-            glfwDestroyWindow(win)
-        }
-        glfwTerminate()
+        cleanup({ if(win!=0L) glfwFreeCallbacks(win) },
+            { if(win!=0L) glfwDestroyWindow(win) },::glfwTerminate)
     }
 }

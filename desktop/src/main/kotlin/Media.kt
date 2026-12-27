@@ -7,8 +7,8 @@ import java.nio.file.*
 /** Only the host HWND owns SMTC. Native callbacks never enter the JVM. */
 class Media(private val shell:DesktopShell):AutoCloseable {
     private external fun start(hwnd:Long):Int
-    private external fun publish(title:String,artist:String,album:String,state:Int):Boolean
-    private external fun poll():Int
+    private external fun publish(title:String,artist:String,album:String,state:Int,generation:Long):Boolean
+    private external fun poll(generation:Long):Int
     private external fun stop()
     private external fun notice(owner:Long,label:String?):Boolean
     private var shown:Path?=null
@@ -18,13 +18,14 @@ class Media(private val shell:DesktopShell):AutoCloseable {
     private var enabled=false
     private var last:Track?=null
     private var status=0
+    private var generation=-1L
     fun install() {
         try {
             val lib=Path.of(javaClass.protectionDomain.codeSource.location.toURI()).resolveSibling("media.dll")
             if(!Files.isRegularFile(lib)) return
             System.load(lib.toString())
-            available=true
             val result=start(glfwGetWin32Window(shell.host.window))
+            available=result==0
             enabled=result==0
             println("SMTC init=$result")
         } catch(_:LinkageError) { println("SMTC unavailable") }
@@ -51,28 +52,34 @@ class Media(private val shell:DesktopShell):AutoCloseable {
             Status.PAUSED -> 2
             else -> 0
         }
-        if(track!==last || mode!=status) {
-            if(!publish(track?.title.orEmpty(),track?.artist.orEmpty(),track?.album.orEmpty(),mode)) {
+        if(track!==last || mode!=status || generation!=state.generation) {
+            if(!publish(track?.title.orEmpty(),track?.artist.orEmpty(),track?.album.orEmpty(),mode,state.generation)) {
                 println("SMTC publish failed")
                 close()
                 return
             }
+            generation=state.generation
             status=mode
             last=track
         }
-        val action=when(poll()) {
-            0 -> Action.PLAY
-            1 -> Action.PAUSE
-            2 -> Action.STOP
-            6 -> Action.NEXT
-            7 -> Action.PREV
-            else -> return
+        repeat(64) {
+            val action=when(poll(shell.host.player.state.generation)) {
+                -1 -> return
+                0 -> Action.PLAY
+                1 -> Action.PAUSE
+                2 -> Action.STOP
+                6 -> Action.NEXT
+                7 -> Action.PREV
+                else -> return@repeat
+            }
+            if(status!=0) shell.mediaAction(action)
         }
-        if(status!=0) shell.request(action)
     }
     override fun close() {
-        if(available) notice(0,null)
-        if(enabled) stop()
+        val remove=available
+        val release=enabled
         enabled=false
+        available=false
+        cleanup({ if(remove) notice(0,null) },{ if(release) stop() })
     }
 }

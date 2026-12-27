@@ -82,7 +82,7 @@ class Mini(private val shell:DesktopShell):AutoCloseable {
             renderer=Renderer(gpu,width,height)
             glfwShowWindow(window)
         } catch(e:Throwable) {
-            close()
+            try { close() } catch(t:Throwable) { e.addSuppressed(t) }
             throw e
         }
     }
@@ -143,14 +143,12 @@ class Mini(private val shell:DesktopShell):AutoCloseable {
     }
     fun capture()=gpu.read(fw[0],fh[0])
     override fun close() {
-        val a=IntArray(1); val b=IntArray(1)
-        glfwGetWindowPos(window,a,b)
-        if(glfwGetWindowAttrib(window,GLFW_ICONIFIED)==0) shell.position(a[0],b[0])
-        try { if(glfwGetCurrentContext()==window) gpu.close() } finally {
-            glfwMakeContextCurrent(host.window)
-            GL.setCapabilities(mainCaps)
-            glfwFreeCallbacks(window)
-            glfwDestroyWindow(window)
-        }
+        cleanup({
+            val a=IntArray(1); val b=IntArray(1)
+            glfwGetWindowPos(window,a,b)
+            if(glfwGetWindowAttrib(window,GLFW_ICONIFIED)==0) shell.position(a[0],b[0])
+        },{ if(glfwGetCurrentContext()==window) gpu.close() },
+            { glfwMakeContextCurrent(host.window) },{ GL.setCapabilities(mainCaps) },
+            { glfwFreeCallbacks(window) },{ glfwDestroyWindow(window) })
     }
 }

@@ -4,24 +4,23 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <jni.h>
-#include <atomic>
+#include "buttons.h"
 
 using namespace winrt;
 using namespace winrt::Windows::Media;
 static SystemMediaTransportControls session{nullptr};
 static event_token token{};
-static std::atomic<int> pending{-1};
+static Buttons pending;
 static bool apartment=false;
 
 #define API extern "C" JNIEXPORT
 API void JNICALL Java_miumiu_Media_stop(JNIEnv*, jobject) {
+    pending.stop();
     if (session) {
-        try {
-            session.ButtonPressed(token);
-            session.IsEnabled(false);
-            session.DisplayUpdater().ClearAll();
-            session.DisplayUpdater().Update();
-        } catch (...) {}
+        try { session.ButtonPressed(token); } catch (...) {}
+        try { session.IsEnabled(false); } catch (...) {}
+        try { session.DisplayUpdater().ClearAll(); } catch (...) {}
+        try { session.DisplayUpdater().Update(); } catch (...) {}
         session=nullptr;
     }
     if (apartment) { uninit_apartment(); apartment=false; }
@@ -41,8 +40,9 @@ API jint JNICALL Java_miumiu_Media_start(JNIEnv* env, jobject self, jlong handle
         session.IsNextEnabled(true);
         session.IsPreviousEnabled(true);
         session.IsStopEnabled(true);
-        token=session.ButtonPressed([](auto const&, SystemMediaTransportControlsButtonPressedEventArgs const& args) {
-            try { pending.store(static_cast<int>(args.Button())); } catch (...) {}
+        auto epoch=pending.start();
+        token=session.ButtonPressed([epoch](auto const&, SystemMediaTransportControlsButtonPressedEventArgs const& args) {
+            try { pending.push(epoch,static_cast<int>(args.Button())); } catch (...) {}
         });
         return 0;
     } catch (...) {
@@ -58,7 +58,8 @@ static hstring text(JNIEnv* env,jstring s) {
     return hstring(value);
 }
 
-API jboolean JNICALL Java_miumiu_Media_publish(JNIEnv* env,jobject,jstring title,jstring artist,jstring album,jint state) {
+API jboolean JNICALL Java_miumiu_Media_publish(JNIEnv* env,jobject,jstring title,jstring artist,jstring album,jint state,jlong generation) {
+    pending.track(state ? generation : -1);
     try {
         if (!state) { session.IsEnabled(false); return true; }
         auto data=session.DisplayUpdater();
@@ -74,8 +75,8 @@ API jboolean JNICALL Java_miumiu_Media_publish(JNIEnv* env,jobject,jstring title
     } catch (...) { return false; }
 }
 
-API jint JNICALL Java_miumiu_Media_poll(JNIEnv*,jobject) {
-    return pending.exchange(-1);
+API jint JNICALL Java_miumiu_Media_poll(JNIEnv*,jobject,jlong generation) {
+    return pending.pop(generation);
 }
 
 // Short, opt-in notification. Never attach input or activate a foreign window.

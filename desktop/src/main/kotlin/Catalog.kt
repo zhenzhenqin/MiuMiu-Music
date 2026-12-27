@@ -195,16 +195,10 @@ class Catalog internal constructor(private val root:Path, private val beforeChec
         }
     }
     override fun close() {
-        synchronized(this) {
-            intent++
-            selections.shutdownNow()
-            cancel()
-        }
-        check(selections.awaitTermination(3,TimeUnit.SECONDS))
-        scans.shutdownNow()
-        scans.awaitTermination(3,TimeUnit.SECONDS)
-        tags.close()
-        io.shutdown()
-        check(io.awaitTermination(4,TimeUnit.SECONDS))
+        cleanup({ synchronized(this) { intent++; cancel() } },
+            { selections.shutdownNow() },{ scans.shutdownNow() },
+            { check(selections.awaitTermination(3,TimeUnit.SECONDS)) },
+            { check(scans.awaitTermination(3,TimeUnit.SECONDS)) },
+            tags::close,{ io.shutdown() },{ check(io.awaitTermination(4,TimeUnit.SECONDS)) })
     }
 }

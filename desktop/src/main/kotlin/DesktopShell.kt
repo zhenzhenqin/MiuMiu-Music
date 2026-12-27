@@ -5,7 +5,6 @@ import java.awt.image.BufferedImage
 import java.nio.file.*
 import java.util.Properties
 import java.util.concurrent.ConcurrentLinkedQueue
-import miumiu.audio.Status
 import org.lwjgl.glfw.GLFW.*
 
 enum class Action { MAIN, MINI, TRAY, EXIT, PREV, NEXT, TOGGLE, PLAY, PAUSE, STOP }
@@ -18,7 +17,7 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
     private val window=host.window
     private var icon:TrayIcon?=null
     private var changed=false
-    private var exiting=false
+    @Volatile private var exiting=false
     var mini:Mini?=null
         private set
     var hidden=false
@@ -42,7 +41,7 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
             } finally { Files.deleteIfExists(tmp) }
         }.onFailure { host.catalog.message="窗口设置未保存" }
     }
-    fun request(action:Action) { actions.add(action);glfwPostEmptyEvent() }
+    @Synchronized fun request(action:Action) { if(!exiting) { actions.add(action);glfwPostEmptyEvent() } }
     fun install() {
         media.install()
         runCatching {
@@ -104,23 +103,27 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
             }
             Action.TRAY -> if(trayAvailable) {
                 dismiss();glfwHideWindow(window);hidden=true
-                // Reclaim temporary GL uploads and decoded images once on transition.
-                System.gc()
+
             } else handle(Action.MAIN)
             else -> host.catalog.transport {
                 when(action) {
                     Action.PREV -> player.move(-1)
                     Action.NEXT -> player.move(1)
                     Action.STOP -> player.stop()
-                    Action.PLAY -> if(player.state.status!=Status.PLAYING) player.toggle()
-                    Action.PAUSE -> if(player.state.status==Status.PLAYING) player.toggle()
+                    Action.PLAY -> player.setPaused(false)
+                    Action.PAUSE -> player.setPaused(true)
                     else -> player.toggle()
                 }
             }
         }
     }
-    fun pump():Boolean {
-        while(!exiting) handle(actions.poll() ?: break)
+    internal fun mediaAction(action:Action) { if(!exiting) handle(action) }
+    fun pump(renderer:Renderer):Boolean {
+        while(!exiting) {
+            val action=actions.poll() ?: break
+            if(action==Action.MINI && mini==null) renderer.suspendBackdrop()
+            handle(action)
+        }
         if(exiting) return false
         val active=mini?.window ?: window
         if(glfwWindowShouldClose(active)) {
@@ -132,11 +135,10 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
         return !exiting
     }
     override fun close() {
-        media.close()
-        try { dismiss() } finally {
-            save()
+        synchronized(this) { exiting=true; actions.clear() }
+        cleanup(media::close,::dismiss,::save,{
             icon?.let { tray -> EventQueue.invokeAndWait { SystemTray.getSystemTray().remove(tray) } }
             icon=null
-        }
+        })
     }
 }

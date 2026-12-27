@@ -66,9 +66,8 @@ class LibraryArt:Closeable {
     }
     override fun close() {
         epoch.incrementAndGet()
-        job?.cancel(true)
-        worker.shutdownNow()
-        check(worker.awaitTermination(2,TimeUnit.SECONDS)) { "Artwork worker timeout" }
+        cleanup({ job?.cancel(true) },{ worker.shutdownNow() },
+            { check(worker.awaitTermination(2,TimeUnit.SECONDS)) { "Artwork worker timeout" } })
     }
     private fun regular(p:Path,limit:Long)=localPath(p) && Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && Files.size(p) in 1..limit
     internal fun read(base:Track,metadataOnly:Boolean=false):Artwork {

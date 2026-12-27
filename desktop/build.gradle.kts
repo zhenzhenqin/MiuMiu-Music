@@ -6,7 +6,7 @@ repositories { mavenCentral() }
 kotlin { jvmToolchain(21) }
 application {
     mainClass.set("miumiu.MainKt")
-    applicationDefaultJvmArgs=listOf("-Xms16m","-XX:TieredStopAtLevel=1","-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=25")
+    applicationDefaultJvmArgs=listOf("-Xms16m","-XX:+UseSerialGC","-Xmn12m","-XX:TieredStopAtLevel=1","-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=25")
 }
 
 // Only pure types. Do not package network services, mod entry points or their resources.
@@ -47,9 +47,16 @@ tasks.register<JavaExec>("catalogCheck") {
 
 val buildMedia by tasks.registering(Exec::class) {
     onlyIf { System.getProperty("os.name").startsWith("Windows") }
-    inputs.files("native/media.cpp","native/build.cmd")
+    inputs.files("native/media.cpp","native/buttons.h","native/build.cmd")
     outputs.file(layout.buildDirectory.file("media/media.dll"))
     environment("JAVA_HOME",System.getProperty("java.home"))
     commandLine("cmd.exe","/d","/c","native\\build.cmd")
 }
 distributions.main { contents { from(buildMedia) { into("lib") } } }
+
+tasks.register<JavaExec>("stabilityCheck") {
+    dependsOn("testClasses")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("miumiu.StabilityCheckKt")
+    args(providers.gradleProperty("fixtures").orElse("D:/MiuMiu/app-data/audio-test").get())
+}

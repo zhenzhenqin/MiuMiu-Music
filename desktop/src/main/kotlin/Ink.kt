@@ -16,7 +16,9 @@ private data class Key(val text:String,val size:Int,val width:Int,val bold:Boole
 // Each entry is a measured line block, not a per-frame texture. Fixed GL name pool.
 class Ink(private val gpu:Gpu) {
     private val cache=LinkedHashMap<Key,Stamp>(48,.75f,true)
-    private val pool=IntArray(40){gpu.texture()}
+    private var bytes=0
+    private val free=ArrayDeque<Int>()
+    private val pool=IntArray(40){gpu.texture().also(free::addLast)}
     private val context=FontRenderContext(null,true,true)
     private companion object {
         val latin=listOf("Regular","SemiBold").map { weight ->
@@ -79,8 +81,19 @@ class Ink(private val gpu:Gpu) {
         get(Key(value.take(512),size,width,bold,lines))
     fun icon(symbol:Symbol)=get(Key("",0,0,false,0,symbol))
     private fun get(key:Key):Stamp=cache.getOrPut(key) {
-        val tex=if(cache.size==pool.size) cache.remove(cache.keys.first())!!.tex else pool[cache.size]
         val image=key.symbol?.let { iconImage(it) } ?: raster(key)
+        val size=image.width*image.height // GL_R8, no mip levels
+        val limit=4*1024*1024
+        require(size<=limit)
+        while(cache.size==pool.size || bytes+size>limit) {
+            val old=cache.remove(cache.keys.first())!!
+            bytes-=(old.w*old.h*4).toInt()
+            gpu.bind(old.tex)
+            glTexImage2D(GL_TEXTURE_2D,0,GL_R8,1,1,0,GL_RED,GL_UNSIGNED_BYTE,0L)
+            free.addLast(old.tex)
+        }
+        val tex=free.removeFirst()
+        bytes+=size
         gpu.bind(tex)
         glPixelStorei(GL_UNPACK_ALIGNMENT,1)
         val data=(image.raster.dataBuffer as DataBufferByte).data

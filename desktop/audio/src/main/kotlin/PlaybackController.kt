@@ -54,6 +54,13 @@ class PlaybackController:Closeable {
             else -> { paused=!paused; lock.notifyAll() }
         }
     }
+    // SMTC can issue pause and play before the line has published its next snapshot.
+    fun setPaused(value:Boolean) = synchronized(lock) {
+        if(!closed && state.status in listOf(Status.PLAYING,Status.LOADING,Status.PAUSED)) {
+            paused=value
+            lock.notifyAll()
+        }
+    }
     fun seek(fraction:Float) = synchronized(lock) {
         if(state.duration>0 && fraction.isFinite())
             load((state.duration*fraction.coerceIn(0f,1f)).toLong(),paused,state.duration)

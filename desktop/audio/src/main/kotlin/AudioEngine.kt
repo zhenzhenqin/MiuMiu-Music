@@ -69,8 +69,11 @@ internal class AudioEngine {
                     Thread.sleep(5)
                 }
             } finally {
-                try { if(line.isOpen) { out.stop(); out.flush() } }
-                finally { out.close(); open=line.isOpen }
+                try {
+                    if(line.isOpen) try { out.stop() } finally { out.flush() }
+                } finally {
+                    try { out.close() } finally { open=line.isOpen }
+                }
             }
         }
     }

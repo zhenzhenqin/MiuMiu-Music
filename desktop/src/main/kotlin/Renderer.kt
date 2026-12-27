@@ -53,6 +53,7 @@ class Renderer(private val gpu:Gpu,private val designW:Int=1280,private val desi
     }
     fun suspendBackdrop() {
         if(w>1 && h>1) {
+            gpu.verify()
             resize(1,1)
             screen()
         }
