@@ -39,6 +39,20 @@ fun main(args:Array<String>) {
         check(q.index==0 && q.advance(true) && q.index==0)
         check(q.advance(false) && q.index==1)
     }
+    test("handoff between active local outputs") {
+        val first=LocalBackend()
+        PlaybackController(first).use { p ->
+            p.open(listOf(wav))
+            val before=p.await { it.outputMicros>100000 && it.status==Status.PLAYING }
+            check(p.switchBackend {
+                check(first.released)
+                LocalBackend()
+            }.get(6,java.util.concurrent.TimeUnit.SECONDS))
+            p.open(listOf(wav))
+            val after=p.await { it.outputMicros>100000 && it.status==Status.PLAYING }
+            check(after.generation>before.generation && after.pcmBytes>0)
+        }
+    }
     for(file in formats) test(file.fileName.toString()) {
         PlaybackController().use { p ->
             check(p.state.status==Status.IDLE)

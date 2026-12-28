@@ -13,6 +13,7 @@ internal fun drawAccount(canvas:DeskCanvas,status:AccountStatus)=with(canvas) {
         AccountStatus.EXPIRED -> "请在官方工具中重新授权，完成后再连接。"
         AccountStatus.FAILED -> "授权未完成。请查看官方提示，自动请求已停止。"
         AccountStatus.LIMITED -> "已暂停请求。请遵循官方提示，勿重复登录。"
+        AccountStatus.OFFLINE -> "连接中断。请检查网络后重新连接。"
         AccountStatus.LOGGED_OUT -> "当前会话已结束。"
     }
     stamp(ink.text("音乐账户",18,240),640f,212f,.68f)

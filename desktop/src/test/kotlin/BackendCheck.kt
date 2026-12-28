@@ -1,6 +1,8 @@
 package miumiu
 
 import miumiu.audio.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.nio.file.Path
 import java.nio.file.Files
 import javax.imageio.ImageIO
@@ -8,19 +10,20 @@ import org.lwjgl.glfw.GLFW.*
 import org.lwjgl.glfw.Callbacks.glfwFreeCallbacks
 import org.lwjgl.opengl.GL
 
-private class MockControl:OfficialControl {
+private class MockControl(val confirm:Boolean=true,val onClose:()->Unit={}):OfficialControl {
     val commands=mutableListOf<PlayerCommand>()
     var cancellations=0
     var closed=false
     override fun submit(command:PlayerCommand) { check(!closed);commands+=command }
     override fun cancelPending() { cancellations++ }
-    override fun close() { closed=true }
+    override val released get()=closed && confirm
+    override fun close() { onClose(); closed=true }
 }
 
 fun main() {
     val control=MockControl()
     val remote=NeteaseBackend(control)
-    val track=OnlineTrack("测试曲目","模拟歌手","测试专辑")
+    val track=OnlineTrack("sample-a","测试曲目","模拟歌手","测试专辑")
     val playing=SessionUpdate(3,AccountStatus.AUTHORIZED,track,Status.PLAYING,2400,9000,
         setOf(Capability.TOGGLE,Capability.NEXT,Capability.SEEK))
     PlaybackController(remote).use { p ->
@@ -52,7 +55,8 @@ fun main() {
         check(p.account==AccountStatus.EXPIRED && control.commands.size==3)
     }
     check(control.closed && remote.released)
-    for(reason in listOf(AccountStatus.FAILED,AccountStatus.LOGGED_OUT,AccountStatus.LIMITED)) {
+    for(reason in listOf(AccountStatus.FAILED,AccountStatus.LOGGED_OUT,AccountStatus.LIMITED,
+        AccountStatus.OFFLINE,AccountStatus.SIGNED_OUT,AccountStatus.DISCONNECTED)) {
         val sink=MockControl()
         NeteaseBackend(sink).use {
             it.accept(playing)
@@ -62,8 +66,55 @@ fun main() {
             check(it.account==reason && sink.cancellations==1 && sink.commands.isEmpty())
         }
     }
+    checkHandoff(playing)
     checkAccountPage()
     println("PASS simulated account states, metadata, dynamic capabilities, stale updates, revocation, no local decoder")
+}
+
+private fun checkHandoff(first:SessionUpdate) {
+    val entered=CountDownLatch(1)
+    val resume=CountDownLatch(1)
+    val sink=MockControl { entered.countDown(); check(resume.await(4,TimeUnit.SECONDS)) }
+    val original=NeteaseBackend(sink)
+    PlaybackController(original).use { p ->
+        original.accept(first)
+        val generation=p.state.generation
+        original.accept(first.copy(revision=4,position=3050,status=Status.PAUSED))
+        check(p.state.generation==generation && p.state.position==3050L)
+        val second=first.copy(revision=5,playInstance=1,track=first.track!!.copy(id="sample-b"))
+        original.accept(second)
+        original.accept(first.copy(revision=10))
+        original.accept(first.copy(revision=11,playInstance=1))
+        check(p.state.generation==generation+1 && p.state.online==second.track)
+        original.accept(second.copy(revision=6,playInstance=2,position=0))
+        check(p.state.generation==generation+2 && p.state.position==0L)
+        original.accept(SessionUpdate(7,AccountStatus.EXPIRED))
+        lateinit var fresh:NeteaseBackend
+        val switch=p.switchBackend {
+            check(original.released)
+            NeteaseBackend(MockControl()).also { fresh=it }
+        }
+        check(entered.await(2,TimeUnit.SECONDS))
+        check(p.state.status==Status.LOADING && p.state.capabilities.isEmpty())
+        p.toggle()
+        check(!p.switchBackend { error("parallel handoff") }.get())
+        resume.countDown()
+        check(switch.get(3,TimeUnit.SECONDS) && sink.commands.isEmpty())
+        fresh.accept(second.copy(revision=1))
+        original.accept(first.copy(revision=99))
+        check(p.state.online==second.track && p.state.generation>generation+2 && original.state.online==null)
+        check(!p.switchBackend { throw IllegalStateException("fixture initialization failure") }.get(3,TimeUnit.SECONDS))
+        check(p.state.status==Status.ERROR && fresh.released)
+        check(p.switchBackend { LocalBackend() }.get(3,TimeUnit.SECONDS))
+        check(p.state.status==Status.IDLE && p.account==AccountStatus.DISCONNECTED)
+    }
+    val failed=PlaybackController(NeteaseBackend(MockControl(confirm=false)))
+    var started=false
+    check(!failed.switchBackend { started=true; LocalBackend() }.get(3,TimeUnit.SECONDS))
+    check(!started && failed.state.status==Status.ERROR && failed.state.capabilities.isEmpty())
+    check(runCatching { failed.close() }.isFailure && !failed.released)
+    check(!failed.switchBackend { error("closed") }.get())
+    println("PASS play instance, stale revision, explicit reconnect, exclusive handoff, fail closed")
 }
 
 private fun checkAccountPage() {
