@@ -1,14 +1,19 @@
 package miumiu.audio
 
-import java.io.Closeable
 import java.nio.file.Path
+
+private val LOCAL_CONTROLS=Capability.entries.toSet()
 
 enum class Status { IDLE, LOADING, PLAYING, PAUSED, ENDED, ERROR }
 data class PlaybackState(
     val status:Status=Status.IDLE, val track:Track?=null, val index:Int=0, val count:Int=0,
     val position:Long=0, val duration:Long=0, val volume:Float=.35f, val repeatOne:Boolean=false,
-    val error:String="", val pcmBytes:Long=0, val outputMicros:Long=0, val generation:Long=0
-)
+    val error:String="", val pcmBytes:Long=0, val outputMicros:Long=0, val generation:Long=0,
+    val online:OnlineTrack?=null, val capabilities:Set<Capability> = LOCAL_CONTROLS
+) {
+    val hasTrack get()=track!=null || online!=null
+    fun supports(c:Capability)=c in capabilities
+}
 internal class PlaybackQueue(val tracks:List<Track>) {
     var index=0
     fun move(delta:Int) { index=Math.floorMod(index+delta,tracks.size) }
@@ -21,18 +26,18 @@ internal class PlaybackQueue(val tracks:List<Track>) {
 }
 
 // One replaceable request, one worker. Only the worker touches decoder or line.
-class PlaybackController:Closeable {
+class LocalBackend:PlaybackBackend {
     private val lock=Object()
     private var queue=PlaybackQueue(emptyList())
     @Volatile private var paused=false
     @Volatile private var closed=false
-    @Volatile var state=PlaybackState()
+    @Volatile override var state=PlaybackState()
         private set
     private val engine=AudioEngine()
     private val worker=Thread(::run,"miumiu-audio").apply { isDaemon=true; start() }
-    val released get() = !worker.isAlive && !engine.open
+    override val released get() = !worker.isAlive && !engine.open
 
-    fun open(paths:List<Path>) = synchronized(lock) {
+    override fun open(paths:List<Path>) = synchronized(lock) {
         if(paths.isNotEmpty() && !closed) {
             queue=PlaybackQueue(paths.map { Track(it) })
             load()
@@ -44,10 +49,10 @@ class PlaybackController:Closeable {
             position=ms,duration=duration,volume=state.volume,repeatOne=state.repeatOne,generation=state.generation+1)
         lock.notifyAll()
     }
-    fun move(delta:Int) = synchronized(lock) {
+    override fun move(delta:Int) = synchronized(lock) {
         if(queue.tracks.isNotEmpty()) { queue.move(delta); load() }
     }
-    fun toggle() = synchronized(lock) {
+    override fun toggle() = synchronized(lock) {
         when(state.status) {
             Status.ENDED,Status.ERROR -> load()
             Status.IDLE -> Unit
@@ -55,21 +60,21 @@ class PlaybackController:Closeable {
         }
     }
     // SMTC can issue pause and play before the line has published its next snapshot.
-    fun setPaused(value:Boolean) = synchronized(lock) {
+    override fun setPaused(value:Boolean) = synchronized(lock) {
         if(!closed && state.status in listOf(Status.PLAYING,Status.LOADING,Status.PAUSED)) {
             paused=value
             lock.notifyAll()
         }
     }
-    fun seek(fraction:Float) = synchronized(lock) {
+    override fun seek(fraction:Float) = synchronized(lock) {
         if(state.duration>0 && fraction.isFinite())
             load((state.duration*fraction.coerceIn(0f,1f)).toLong(),paused,state.duration)
     }
-    fun volume(v:Float) = synchronized(lock) {
+    override fun volume(v:Float) = synchronized(lock) {
         if(v.isFinite()) state=state.copy(volume=v.coerceIn(0f,1f))
     }
-    fun repeatOne() = synchronized(lock) { state=state.copy(repeatOne=!state.repeatOne) }
-    fun stop() = synchronized(lock) {
+    override fun repeatOne() = synchronized(lock) { state=state.copy(repeatOne=!state.repeatOne) }
+    override fun stop() = synchronized(lock) {
         queue=PlaybackQueue(emptyList())
         state=PlaybackState(volume=state.volume,generation=state.generation+1)
         lock.notifyAll()

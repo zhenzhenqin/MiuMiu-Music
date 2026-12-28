@@ -7,6 +7,7 @@ import java.nio.file.Path
 
 class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Boolean)->Unit,val shell:DesktopShell) {
     var tab=0
+    private val transport=listOf(Capability.PREVIOUS,Capability.TOGGLE,Capability.NEXT)
     private var previous=0
     private val nav=Spring(250f,28f)
     private val hits=mutableListOf<Pair<LayoutBounds,()->Unit>>()
@@ -33,12 +34,14 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
         val selected=list.drop(at)+list.take(at)
         catalog.playLocal(selected.map { it.file },player)
     }
-    val animating get()=tab!=3 && nav.x!=tab.toFloat()
+    val animating get()=tab<3 && nav.x!=tab.toFloat()
     fun draw(canvas:Renderer,scene:Scene,page:Immersive)=with(canvas) {
         val now=System.nanoTime()
         val st=catalog.state
-        if(st.reduced) { nav.x=tab.toFloat(); nav.v=0f }
-        nav.step(tab.toFloat(),((now-lastTime)/1e9f).coerceAtMost(.05f))
+        if(tab<3) {
+            if(st.reduced) { nav.x=tab.toFloat(); nav.v=0f }
+            nav.step(tab.toFloat(),((now-lastTime)/1e9f).coerceAtMost(.05f))
+        }
         lastTime=now
         val s=scene.state
         val accent=page.art?.accent ?: 0xe3d1bd
@@ -64,9 +67,10 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
             }
         }
         label("miumiu",62,58,27,b=true)
+        button("账户",196,58,84){go(4)}
         button("Mini  ·  M",1100,58,116){shell.request(Action.MINI)}
         pill(LayoutBounds(458f,32f,364f,52f))
-        round(464+120*nav.x,38f,112f,40f,WHITE,.17f)
+        if(tab<3) round(464+120*nav.x,38f,112f,40f,WHITE,.17f)
         listOf("首页","音乐库","设置").forEachIndexed { i,t ->
             val over=hit(460+i*120,32,118,52){go(i)}
             label(t,520+i*120,58,17,110,if(over || tab==i) 1f else .65f,true,true)
@@ -88,6 +92,7 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
             }
         }
         when(tab) {
+            4 -> drawAccount(canvas,player.account)
             0 -> {
                 importButtons()
                 if(st.tracks.isEmpty()) {
@@ -162,21 +167,22 @@ class Browser(val catalog:Catalog,val player:PlaybackController,val choose:(Bool
         }
         pill(LayoutBounds(174f,676f,932f,68f))
         cover(218f,710f,46f)
-        label(if(s.status==Status.ERROR) s.error else page.display?.title ?: "选择本地音乐",255,700,16,217,b=true)
-        label(page.display?.artist?.ifBlank { "本地音乐" } ?: "打开文件",255,723,14,217,.64f)
-        hit(186,676,296,68){if(s.track==null) choose(false) else go(3)}
+        label(if(s.status==Status.ERROR) s.error else s.online?.title ?: page.display?.title ?: "选择本地音乐",255,700,16,217,b=true)
+        label(s.online?.artist ?: page.display?.artist?.ifBlank { "本地音乐" } ?: "打开文件",255,723,14,217,.64f)
+        hit(186,676,296,68){if(!s.hasTrack) choose(false) else go(3)}
         listOf(Symbol.PREV,if(s.status==Status.PLAYING) Symbol.PAUSE else Symbol.PLAY,Symbol.NEXT).forEachIndexed { i,icon->
             val x=518+53*i
-            val over=hit(x-24,686,48,48){
-                if(s.track==null) choose(false) else if(i==1) catalog.transport { player.toggle() } else catalog.transport { player.move(i-1) }
+            val enabled=s.supports(transport[i])
+            val over=enabled && hit(x-24,686,48,48){
+                if(!s.hasTrack) choose(false) else if(i==1) catalog.transport { player.toggle() } else catalog.transport { player.move(i-1) }
             }
             if(over || i==1) round(x-20f,690f,40f,40f,WHITE,if(i==1) .95f else .13f)
-            stamp(ink.icon(icon),x.toFloat(),710f,scale=.9f,color=if(i==1) 0x1b1b22 else WHITE)
+            stamp(ink.icon(icon),x.toFloat(),710f,alpha=if(enabled) 1f else .32f,scale=.9f,color=if(i==1) 0x1b1b22 else WHITE)
         }
         label(scene.clock(s.position),688,710,14,64,.8f,center=true)
         round(727f,708f,214f,4f,WHITE,.25f)
         round(727f,708f,214*scene.progress,4f,accent,1f)
-        round(722f+214*scene.progress,705f,10f,10f,WHITE,1f)
+        if(s.supports(Capability.SEEK)) round(722f+214*scene.progress,705f,10f,10f,WHITE,1f)
         label(scene.clock(s.duration),981,710,14,64,.8f,center=true)
         stamp(ink.icon(Symbol.FOLDER),1054f,710f)
         hit(1029,686,50,48){choose(false)}

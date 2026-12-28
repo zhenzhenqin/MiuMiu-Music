@@ -1,6 +1,7 @@
 package miumiu
 
 import miumiu.audio.Status
+import miumiu.audio.Capability
 import me.sorihiko.dango.ui.LayoutBounds
 import me.sorihiko.dango.musicui.Spring
 import org.lwjgl.glfw.GLFW.*
@@ -62,7 +63,7 @@ class Mini(private val shell:DesktopShell):AutoCloseable {
             glfwSetCursorEnterCallback(window) { _,inside -> if(!inside) y=-1f }
             glfwSetMouseButtonCallback(window) { _,key,action,_ ->
                 if(key==GLFW_MOUSE_BUTTON_LEFT) {
-                    if(action==GLFW_PRESS && x in 138f..500f && y in 72f..100f) drag=fraction()
+                    if(action==GLFW_PRESS && host.player.state.supports(Capability.SEEK) && x in 138f..500f && y in 72f..100f) drag=fraction()
                     if(action==GLFW_RELEASE) release()
                 }
             }
@@ -94,7 +95,7 @@ class Mini(private val shell:DesktopShell):AutoCloseable {
     }
     internal fun click(px:Float,py:Float) {
         x=px; y=py
-        if(x in 138f..500f && y in 72f..100f) drag=fraction()
+        if(host.player.state.supports(Capability.SEEK) && x in 138f..500f && y in 72f..100f) drag=fraction()
         release()
     }
     private fun release() {
@@ -123,23 +124,23 @@ class Mini(private val shell:DesktopShell):AutoCloseable {
         cover(74f,83f,112f)
         fun text(t:String,x:Int,y:Int,n:Int,w:Int,a:Float=1f,b:Boolean=false,c:Boolean=false) =
             stamp(ink.text(t,n,w,b),x.toFloat(),y.toFloat(),a,center=c)
-        text(if(s.status==Status.ERROR) s.error else page.display?.title ?: "miumiu",148,31,18,234,b=true)
-        text(page.display?.artist?.ifBlank { "本地音乐" } ?: "返回主窗口选择音乐",148,57,14,240,.72f)
+        text(if(s.status==Status.ERROR) s.error else s.online?.title ?: page.display?.title ?: "miumiu",148,31,18,234,b=true)
+        text(s.online?.artist ?: page.display?.artist?.ifBlank { "本地音乐" } ?: "返回主窗口选择音乐",148,57,14,240,.72f)
         if(pinned) round(392f,16f,55f,30f,WHITE,.2f)
         text(if(pinned) "已置顶" else "置顶",419,31,13,55,if(pinned) 1f else .78f,c=true)
         text("主窗口",479,31,13,56,.9f,c=true)
         val p=drag ?: scene.progress
         round(148f,84f,342f,4f,WHITE,.23f)
         round(148f,84f,342*p,4f,accent,1f)
-        round(143f+342*p,81f,10f,10f,WHITE,1f)
+        if(s.supports(Capability.SEEK)) round(143f+342*p,81f,10f,10f,WHITE,1f)
         text(scene.clock((s.duration*p).toLong()),148,129,13,64,.8f)
         text(scene.clock(s.duration),470,129,13,64,.8f,c=true)
         pill(LayoutBounds(238f,104f,162f,50f))
         val r=19f+2*pulse.x
         round(319-r,129-r,2*r,2*r,WHITE,.97f)
-        stamp(ink.icon(Symbol.PREV),265f,129f,scale=.84f)
-        stamp(ink.icon(if(s.status==Status.PLAYING) Symbol.PAUSE else Symbol.PLAY),319f,129f,scale=.84f,color=0x1b1b22)
-        stamp(ink.icon(Symbol.NEXT),373f,129f,scale=.84f)
+        stamp(ink.icon(Symbol.PREV),265f,129f,alpha=if(s.supports(Capability.PREVIOUS)) 1f else .32f,scale=.84f)
+        stamp(ink.icon(if(s.status==Status.PLAYING) Symbol.PAUSE else Symbol.PLAY),319f,129f,alpha=if(s.supports(Capability.TOGGLE)) 1f else .32f,scale=.84f,color=0x1b1b22)
+        stamp(ink.icon(Symbol.NEXT),373f,129f,alpha=if(s.supports(Capability.NEXT)) 1f else .32f,scale=.84f)
     }
     fun capture()=gpu.read(fw[0],fh[0])
     override fun close() {

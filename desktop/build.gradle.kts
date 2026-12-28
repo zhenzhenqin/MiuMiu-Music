@@ -60,3 +60,9 @@ tasks.register<JavaExec>("stabilityCheck") {
     mainClass.set("miumiu.StabilityCheckKt")
     args(providers.gradleProperty("fixtures").orElse("D:/MiuMiu/app-data/audio-test").get())
 }
+
+tasks.register<JavaExec>("backendCheck") {
+    dependsOn("testClasses")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("miumiu.BackendCheckKt")
+}

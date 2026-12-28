@@ -95,7 +95,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
         glfwSetMouseButtonCallback(window) { _,button,action,_ ->
             if(!testing && button==GLFW_MOUSE_BUTTON_LEFT) {
                 if(browser.tab!=3) {
-                    if(action==GLFW_PRESS && my in 686f..734f && mx in 718f..950f) scene.dragging=fraction()
+                    if(action==GLFW_PRESS && player.state.supports(Capability.SEEK) && my in 686f..734f && mx in 718f..950f) scene.dragging=fraction()
                     if(action==GLFW_RELEASE) {
                         scene.dragging?.let { catalog.transport { player.seek(it) } } ?: browser.click(mx,my)
                         scene.dragging=null
@@ -103,8 +103,8 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                 } else if(action==GLFW_PRESS) {
                     page.pressed=page.focus
                     when {
-                        my in 688f..732f && mx in 430f..832f -> scene.dragging=((mx-441)/382).coerceIn(0f,1f)
-                        my in 688f..732f && mx in 981f..1022f -> {
+                        player.state.supports(Capability.SEEK) && my in 688f..732f && mx in 430f..832f -> scene.dragging=((mx-441)/382).coerceIn(0f,1f)
+                        player.state.supports(Capability.VOLUME) && my in 688f..732f && mx in 981f..1022f -> {
                             adjustVolume=true
                             player.volume((mx-983)/34)
                         }
@@ -116,13 +116,13 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                         Control.PREV -> catalog.transport { player.move(-1) }
                         Control.NEXT -> catalog.transport { player.move(1) }
                         Control.REPEAT -> player.repeatOne()
-                        Control.PLAY -> if(player.state.track==null) choose() else catalog.transport { player.toggle() }
+                        Control.PLAY -> if(!player.state.hasTrack) choose() else catalog.transport { player.toggle() }
                         Control.SOUND -> {
                             val v=player.state.volume
                             if(v>0) unmuted=v
                             player.volume(if(v>0) 0f else unmuted)
                         }
-                        null -> if(player.state.track==null && mx in 440f..840f && my in 110f..625f) choose()
+                        null -> if(!player.state.hasTrack && mx in 440f..840f && my in 110f..625f) choose()
                     }
                     page.pressed=null
                     scene.dragging?.let { catalog.transport { player.seek(it) } }
@@ -147,9 +147,13 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
                     GLFW_KEY_ESCAPE,GLFW_KEY_ENTER -> browser.search=false
                 }
             } else if(action==GLFW_PRESS) when(key) {
-                GLFW_KEY_ESCAPE -> if(browser.tab==3) browser.back() else glfwSetWindowShouldClose(window,true)
+                GLFW_KEY_ESCAPE -> when(browser.tab) {
+                    3 -> browser.back()
+                    4 -> browser.go(0)
+                    else -> glfwSetWindowShouldClose(window,true)
+                }
                 GLFW_KEY_SPACE -> catalog.transport { player.toggle() }
-                GLFW_KEY_ENTER -> if(browser.tab==3) browser.back() else if(player.state.track!=null) browser.go(3)
+                GLFW_KEY_ENTER -> if(browser.tab==3) browser.back() else if(player.state.hasTrack) browser.go(3)
                 GLFW_KEY_M -> shell.request(Action.MINI)
                 GLFW_KEY_O -> choose()
                 GLFW_KEY_R -> player.repeatOne()
@@ -175,6 +179,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
     fun minimized()=glfwGetWindowAttrib(window,GLFW_ICONIFIED)==GLFW_TRUE
     fun loop(renderer:Renderer,monitor:PageMonitor?=null) {
         testing=monitor is LibraryReview || monitor is DesktopCheck
+        var lastAccount=player.account
         var lastState=catalog.state
         var revision=-1
         var busy=false
@@ -185,6 +190,7 @@ class DesktopPlatform(val window:Long,val player:PlaybackController,root:Path) {
             if(!shell.pump(renderer)) break
             measure()
             val snapshot=player.state
+            if(player.account!=lastAccount) { lastAccount=player.account; dirty=true }
             if(snapshot!=scene.state) { scene.state=snapshot; dirty=true }
             val st=catalog.state
             if(st!==lastState || revision!=catalog.revision || busy!=catalog.busy) {

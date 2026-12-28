@@ -1,6 +1,7 @@
 package miumiu
 
 import java.awt.*
+import miumiu.audio.Capability
 import java.awt.image.BufferedImage
 import java.nio.file.*
 import java.util.Properties
@@ -16,6 +17,7 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
     private val actions=ConcurrentLinkedQueue<Action>()
     private val window=host.window
     private var icon:TrayIcon?=null
+    private var controls:Set<Capability>?=null
     private var changed=false
     @Volatile private var exiting=false
     var mini:Mini?=null
@@ -119,6 +121,16 @@ class DesktopShell(val host:DesktopPlatform,root:Path):AutoCloseable {
     }
     internal fun mediaAction(action:Action) { if(!exiting) handle(action) }
     fun pump(renderer:Renderer):Boolean {
+        val caps=host.player.state.capabilities
+        if(icon!=null && caps!=controls) {
+            controls=caps
+            EventQueue.invokeLater {
+                val menu=icon?.popupMenu ?: return@invokeLater
+                menu.getItem(3).isEnabled=Capability.PREVIOUS in caps
+                menu.getItem(4).isEnabled=Capability.TOGGLE in caps
+                menu.getItem(5).isEnabled=Capability.NEXT in caps
+            }
+        }
         while(!exiting) {
             val action=actions.poll() ?: break
             if(action==Action.MINI && mini==null) renderer.suspendBackdrop()

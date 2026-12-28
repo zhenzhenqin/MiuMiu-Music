@@ -31,8 +31,8 @@ class LibraryReview(private val gpu:Gpu,private val root:Path,private val restor
         println("metadata delay/stale/failure x25 + UNC PASS")
     }
     override fun tick(host:DesktopPlatform) {
-        if(stage==8 && host.minimized() && glfwGetTime()-start>1.25) glfwRestoreWindow(host.window)
-        check(glfwGetTime()-start<18) { "timeout stage=$stage count=${host.catalog.state.tracks.size} ${host.catalog.message}" }
+        if(host.minimized() && (stage!=8 || glfwGetTime()-start>1.25)) glfwRestoreWindow(host.window)
+        check(glfwGetTime()-start<18) { "timeout stage=$stage count=${host.catalog.state.tracks.size} minimized=${host.minimized()} status=${host.player.state.status} pos=${host.player.state.position}" }
     }
     override fun frame(host:DesktopPlatform) = with(host) {
         fun shot(name:String) {
@@ -71,9 +71,12 @@ class LibraryReview(private val gpu:Gpu,private val root:Path,private val restor
             }
             4 -> if(s.index==2 && s.position>2800 && st.recent.size==3) {
                 gen=s.generation; pos=s.position
-                shot("home"); browser.click(640f,58f); next()
+                shot("home"); browser.click(234f,58f); check(browser.tab==4); next()
             }
-            5 -> if(dt>1.3) {
+            5 -> if(browser.tab==4) {
+                check(player.account==AccountStatus.DISCONNECTED)
+                shot("account"); browser.click(640f,58f)
+            } else if(dt>1.3) {
                 check(browser.tab==1)
                 shot("library"); browser.click(760f,58f); check(browser.tab==2) { "settings hit=${browser.tab}" }; next()
             }

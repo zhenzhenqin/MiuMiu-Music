@@ -84,15 +84,15 @@ class Immersive {
         val title=when(s.status) {
             Status.ERROR -> s.error
             Status.IDLE -> "打开本地音乐"
-            else -> track?.title.orEmpty().ifEmpty { "正在加载" }
+            else -> (s.online?.title ?: track?.title).orEmpty().ifEmpty { "正在加载" }
         }
-        val subtitle=listOfNotNull(track?.artist,track?.album).filter { it.isNotBlank() }.joinToString("  ·  ")
+        val subtitle=listOfNotNull(s.online?.artist ?: track?.artist,s.online?.album ?: track?.album).filter { it.isNotBlank() }.joinToString("  ·  ")
         val origin=if(centered) cx else cx-197
         val width=if(centered) 720 else 418
         val heading=ink.text(title,if(title.length>24) 24 else 28,width,true,2)
         val multiline=heading.h>52f
         stamp(heading,origin,if(multiline) 566f else 557f,center=centered)
-        val detail=if(track==null) "拖入音频文件，或按 O 选择" else subtitle.ifBlank { "本地音乐" }
+        val detail=if(!s.hasTrack) "拖入音频文件，或按 O 选择" else subtitle.ifBlank { "本地音乐" }
         stamp(ink.text(detail,18,width),origin,if(multiline) 620f else 600f,.72f,center=centered)
         drawLyrics(track?.lyrics.orEmpty(),((splitX-.72f)/.28f).coerceIn(0f,1f))
         val extra=stretch.x*12f
@@ -102,7 +102,7 @@ class Immersive {
         stamp(ink.text(scene.clock(s.duration),14,64,true),862f,710f,.78f)
         round(441f,708f,382f,4f,WHITE,.25f)
         round(441f,708f,382f*progress,4f,tint,1f)
-        round(436f+382*progress,705f,10f,10f,WHITE,1f)
+        if(s.supports(Capability.SEEK)) round(436f+382*progress,705f,10f,10f,WHITE,1f)
         round(983f,708f,34f,4f,WHITE,.23f)
         round(983f,708f,34*s.volume,4f,WHITE,.95f)
         for(c in Control.entries) {
@@ -125,7 +125,15 @@ class Immersive {
                 c==Control.REPEAT && s.repeatOne -> tint
                 else -> WHITE
             }
-            stamp(ink.icon(symbol),c.x,c.y,if(c==Control.SOUND && s.volume==0f) .4f else 1f,k,color)
+            val enabled=when(c) {
+                Control.PREV -> s.supports(Capability.PREVIOUS)
+                Control.PLAY -> s.supports(Capability.TOGGLE)
+                Control.NEXT -> s.supports(Capability.NEXT)
+                Control.SOUND -> s.supports(Capability.VOLUME)
+                Control.REPEAT -> s.supports(Capability.REPEAT)
+                else -> true
+            }
+            stamp(ink.icon(symbol),c.x,c.y,if(!enabled) .32f else if(c==Control.SOUND && s.volume==0f) .4f else 1f,k,color)
         }
     }
 
